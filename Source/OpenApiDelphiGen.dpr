@@ -16,6 +16,14 @@ uses
   OpenApiGen.V3.Importer in 'OpenApiGen.V3.Importer.pas',
   OpenApiGen.V2.Analyzer in 'OpenApiGen.V2.Analyzer.pas',
   OpenApiGen.CustomAnalyzer in 'OpenApiGen.CustomAnalyzer.pas',
+  OpenApiGen.Collections in 'OpenApiGen.Collections.pas',
+  OpenApiGen.Logging in 'OpenApiGen.Logging.pas',
+  OpenApiGen.Schema in 'OpenApiGen.Schema.pas',
+  OpenApiGen.V2.Document in 'OpenApiGen.V2.Document.pas',
+  OpenApiGen.V3.Document in 'OpenApiGen.V3.Document.pas',
+  OpenApiGen.CodeDom in 'OpenApiGen.CodeDom.pas',
+  OpenApiGen.DelphiWriter in 'OpenApiGen.DelphiWriter.pas',
+  OpenApiGen.Config in 'OpenApiGen.Config.pas',
   OpenApiGen.V3.Analyzer in 'OpenApiGen.V3.Analyzer.pas';
 
 begin

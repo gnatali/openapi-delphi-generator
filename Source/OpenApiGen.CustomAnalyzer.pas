@@ -4,8 +4,8 @@ interface
 
 uses
   Generics.Collections, SysUtils, Character, StrUtils,
-  Bcl.Logging,
-  XData.JSchema.Classes,
+  OpenApiGen.Logging,
+  OpenApiGen.Schema,
   OpenApiGen.Options,
   OpenApiGen.Metadata;
 
@@ -78,9 +78,46 @@ function ToPascalCase(const S: string): string;
 implementation
 
 uses
-  Masks,
-  Bcl.Code.DelphiGenerator,
-  Bcl.Utils;
+  OpenApiGen.DelphiWriter;
+
+// Comparaison avec un masque ('*' = suite de caracteres quelconque, '?' = un caractere), sensible a la casse
+function GlobMatch(const Text, Pattern: string): Boolean;
+var
+  T, P, StarP, StarT: Integer;
+begin
+  T := 1;
+  P := 1;
+  StarP := 0;
+  StarT := 0;
+  while T <= Length(Text) do
+  begin
+    if (P <= Length(Pattern)) and ((Pattern[P] = '?') or (Pattern[P] = Text[T])) then
+    begin
+      Inc(P);
+      Inc(T);
+    end
+    else
+    if (P <= Length(Pattern)) and (Pattern[P] = '*') then
+    begin
+      StarP := P;
+      StarT := T;
+      Inc(P);
+    end
+    else
+    if StarP > 0 then
+    begin
+      // Retour arriere: le dernier '*' absorbe un caractere de plus
+      P := StarP + 1;
+      Inc(StarT);
+      T := StarT;
+    end
+    else
+      Exit(False);
+  end;
+  while (P <= Length(Pattern)) and (Pattern[P] = '*') do
+    Inc(P);
+  Result := P > Length(Pattern);
+end;
 
 function ToPascalCase(const S: string): string;
 var
@@ -92,7 +129,7 @@ begin
   Convert := True;
   while I <= Length(S) do
   begin
-    if TBclUtils.IsLetter(S[I]) then
+    if S[I].IsLetter then
     begin
       if Convert then
       begin
@@ -138,7 +175,7 @@ begin
   inherited Create;
   FOptions := Options;
   FOwnsOptions := AOwnsOptions;
-  FLogger := TLogManager.Instance.GetLogger(Self);
+  FLogger := GetLogger;
   FMetaClient := TMetaClient.Create;
   FObjectTypes := TDictionary<string, IMetaType>.Create;
 end;
@@ -415,7 +452,7 @@ var
 begin
   QualifiedName := ServiceName + '.' + MethodName;
   for Exclude in Options.ExcludeMethods do
-    if (QualifiedName = Exclude) or MatchesMask(QualifiedName, Exclude, True) then
+    if (QualifiedName = Exclude) or GlobMatch(QualifiedName, Exclude) then
       Exit(True);
   Result := False;
 end;
@@ -427,7 +464,7 @@ var
 begin
   QualifiedName := TypeName + '.' + PropName;
   for Exclude in Options.ExcludeProps do
-    if (QualifiedName = Exclude) or MatchesMask(QualifiedName, Exclude, True) then
+    if (QualifiedName = Exclude) or GlobMatch(QualifiedName, Exclude) then
       Exit(True);
   Result := False;
 end;
@@ -437,7 +474,7 @@ var
   Exclude: string;
 begin
   for Exclude in Options.ExcludeSchemas do
-    if (Name = Exclude) or MatchesMask(Name, Exclude, True) then
+    if (Name = Exclude) or GlobMatch(Name, Exclude) then
       Exit(True);
   Result := False;
 end;
@@ -465,9 +502,9 @@ var
 begin
   Result := S;
   for I := 1 to Length(S) do
-    if not (TBclUtils.IsDigit(S[I]) or TBclUtils.IsLetter(S[I]) or (S[I] = '_')) then
+    if not (S[I].IsDigit or S[I].IsLetter or (S[I] = '_')) then
       Result[I] := '_';
-  if (Result <> '') and TBclUtils.IsDigit(Result[1]) then
+  if (Result <> '') and Result[1].IsDigit then
     Result := '_' + Result;
 end;
 

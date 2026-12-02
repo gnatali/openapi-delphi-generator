@@ -4,10 +4,8 @@ interface
 
 uses
   Generics.Collections, SysUtils, Classes, StrUtils,
-  Bcl.Logging,
-  Bcl.Code.MetaClasses,
-  Bcl.Code.DelphiGenerator,
-  XData.JSchema.Classes,
+  OpenApiGen.Logging,
+  OpenApiGen.CodeDom,
   OpenApiGen.Options,
   OpenApiGen.Metadata;
 
@@ -337,7 +335,7 @@ begin
   inherited Create;
   FOptions := Options;
   FOwnsOptions := AOwnsOptions;
-  FLogger := TLogManager.Instance.GetLogger(Self);
+  FLogger := GetLogger;
 end;
 
 procedure TOpenApiImporter.GenerateArrayDeserialization(ArrType: TArrayMetaType);

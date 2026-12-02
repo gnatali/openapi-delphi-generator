@@ -3,20 +3,19 @@ unit OpenApiGen.V2.Importer;
 interface
 
 uses
-  System.SysUtils, System.IOUtils,
-  OpenApi.Document,
-  OpenApi.Json.Serializer,
+  System.SysUtils, System.IOUtils, System.JSON,
+  OpenApiGen.V2.Document,
   OpenApiGen.Builder,
   OpenApiGen.Options,
   OpenApiGen.V2.Analyzer;
 
-procedure GenerateSourceV2(const Content: string; Options: TBuilderOptions; GenOptions: TGeneratorOptions);
+procedure GenerateSourceV2(Root: TJSONObject; Options: TBuilderOptions; GenOptions: TGeneratorOptions);
 
 implementation
 
 uses
-  Bcl.Code.MetaClasses,
-  Bcl.Code.DelphiGenerator;
+  OpenApiGen.CodeDom,
+  OpenApiGen.DelphiWriter;
 
 procedure GenerateSource(Importer: TOpenApiImporter; const OutputFolder: string);
 var
@@ -27,10 +26,9 @@ var
   FullOutputFolder: string;
 begin
   FullOutputFolder := TPath.GetFullPath(OutputFolder);
+  TDirectory.CreateDirectory(FullOutputFolder);
   Generator := TDelphiCodeGenerator.Create;
   try
-    Generator.StructureStatements := True;
-    Generator.ReservedWordMode := TReservedWordMode.Ignore;
     for CodeUnit in Importer.CodeUnits do
     begin
       Source := Generator.GenerateCodeFromUnit(CodeUnit);
@@ -45,13 +43,13 @@ begin
   end;
 end;
 
-procedure GenerateSourceV2(const Content: string; Options: TBuilderOptions; GenOptions: TGeneratorOptions);
+procedure GenerateSourceV2(Root: TJSONObject; Options: TBuilderOptions; GenOptions: TGeneratorOptions);
 var
   Document: TOpenApiDocument;
   Importer: TOpenApiImporter;
   Analyzer: TOpenApiAnalyzer;
 begin
-  Document := TOpenApiDeserializer.JsonToDocument(Content);
+  Document := TOpenApiDeserializer.JsonToDocument(Root);
   try
     Analyzer := TOpenApiAnalyzer.Create(Options);
     try
@@ -72,3 +70,4 @@ begin
 end;
 
 end.
+

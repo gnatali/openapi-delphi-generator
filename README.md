@@ -143,12 +143,24 @@ You can compile and run the test project also without any dependencies. The test
 
 ## Compiling the generator tool
 
-The generator tool itself uses 3rd party libraries. You don't need them to use it, you can simply download the executable and use it directly. In case you want to compile and debug the tool, you will need the following libraries:
+The generator tool has no 3rd party dependency: it only uses the units shipped with Delphi (the command-line parser, the OpenAPI/JSON Schema reader, the Delphi code model and writer are all part of the sources). Just open `Source\OpenApiDelphiGen.dproj` in Delphi and build it, or build it from a command prompt with `msbuild`:
 
-* [VSoft.CommandLineParser](https://github.com/VSoftTechnologies/VSoft.CommandLineParser)
-* [TMS BIZ](https://www.tmssoftware.com/site/tmsbizintro.asp)
+```shell
+msbuild Source\OpenApiDelphiGen.dproj /t:Build /p:Config=Release /p:Platform=Win32
+```
 
-Note that TMS BIZ is a commercial library. You can use the trial version for development (in case you want to contribute with the project).
+### Command-line options
+
+| Option | Description |
+| --- | --- |
+| `-i`, `-input:<file or URL>` | OpenAPI (Swagger 2.0 / OpenAPI 3.0) document to import. Required. |
+| `-o`, `-output:<folder>` | Output folder for the generated files (created if needed). Required. |
+| `-n`, `-name:<name>` | Client name, used to name the generated units and classes. |
+| `-u`, `-url:<url>` | Default URL of the API, used when the document only has a relative server URL. |
+| `-m`, `-mode:<mode>` | `SingleClientFromOperationId`, `MultipleClientsFromFirstTagAndOperationId` or `MultipleClientsFromXDataOperationId`. |
+| `-c`, `-config:<file>` | JSON file with the detailed options (naming rules, `InterfaceGuids`, `ExcludeSchemas`, `ExcludeProps`, `ExcludeMethods`, `ForceInt64`, `XDataService`...). |
+
+Values can be given as `-i:value`, `-i=value`, `-i value` or with the long names (`--input:value`). Use `-h` or `--help` to display the usage.
 
 ## License
 

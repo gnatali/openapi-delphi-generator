@@ -3,7 +3,7 @@ unit OpenApiGen.Options;
 interface
 
 uses
-  System.Classes, Bcl.Collections;
+  System.Classes, System.Generics.Collections;
 
 type
   /// <summary>Specifies how the method name and service classes/interfaces are generated.</summary>
@@ -18,7 +18,8 @@ type
     MultipleClientsFromXDataOperationId
   );
 
-  TStringMapping = class(TOrderedDictionary<string, string>)
+  /// <summary>Table de correspondance entre noms (nom d'origine -> nom genere).</summary>
+  TStringMapping = class(TDictionary<string, string>)
   end;
 
   TNamingOptions = class
@@ -76,9 +77,12 @@ type
   private
     FInputDocument: string;
     FOutputFolder: string;
+    FHelpRequested: Boolean;
   public
     property InputDocument: string read FInputDocument write FInputDocument;
     property OutputFolder: string read FOutputFolder write FOutputFolder;
+    /// <summary>Vrai lorsque l'aide a ete demandee sur la ligne de commande.</summary>
+    property HelpRequested: Boolean read FHelpRequested write FHelpRequested;
   end;
 
   TBuilderOptions = class

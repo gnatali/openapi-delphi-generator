@@ -5,14 +5,9 @@ interface
 uses
   Generics.Collections, SysUtils, Classes, TypInfo, StrUtils,
 
-  Bcl.Logging, Bcl.Collections,
-  XData.JSchema.Classes,
-  OpenAPI.Classes,
-  OpenAPI.Classes.Path,
-  OpenAPI.Classes.Operation,
-  OpenAPI.Classes.Parameter,
-  OpenApi.Document,
-  OpenAPI.Types,
+  OpenApiGen.Collections,
+  OpenApiGen.Schema,
+  OpenApiGen.V2.Document,
 
   OpenApiGen.Options,
   OpenApiGen.CustomAnalyzer,
@@ -41,13 +36,26 @@ const
 
 implementation
 
+// Indique si le code de reponse HTTP correspond a un succes (1xx/2xx) ou a la reponse par defaut
+function IsSuccessResponse(const Code: string): Boolean;
+var
+  Value: Integer;
+begin
+  if Code = 'default' then
+    Exit(True);
+  if TryStrToInt(Code, Value) then
+    Exit(Value < 300);
+  // Codes generiques du type 2XX
+  Result := (Length(Code) = 3) and CharInSet(Code[1], ['1', '2']);
+end;
+
 { TOpenApiAnalyzer }
 
 procedure TOpenApiAnalyzer.Analyze(ADocument: TOpenApiDocument);
 var
   Path: TPair<string, TPathItem>;
   Definition: TPair<string, TJsonSchema>;
-  Definitions: TOrderedObjectDictionary<string, TJsonSchema>;
+  Definitions: TOrderedObjectMap<TJsonSchema>;
   I: Integer;
 begin
   FDocument := ADocument;
@@ -85,7 +93,7 @@ var
   ConsumesJson: Boolean;
   ProducesJson: Boolean;
 begin
-  // 2025-05-28/pp: If both the operation-level and document-level consumes / produces arrays are missing, we now assume application/json (Swagger’s implicit default).
+  // 2025-05-28/pp: If both the operation-level and document-level consumes / produces arrays are missing, we now assume application/json (Swagger's implicit default).
 
   Result := False;
   try
@@ -113,7 +121,7 @@ begin
     for Param in Operation.Parameters do
     begin
       if Param.InBody then
-        // REMOVED the exception – we now always accept the body param
+        // REMOVED the exception - we now always accept the body param
         Method.Consumes := MimeTypeJson;
 
       MetaParam := TMetaParam.Create;
@@ -124,7 +132,7 @@ begin
 
     ResponseType := nil;
     for ResponseItem in Operation.Responses do
-      if ((ResponseItem.Key = 'default') or (StrToInt(ResponseItem.Key) < 300)) and Assigned(ResponseItem.Value.Schema) then
+      if IsSuccessResponse(ResponseItem.Key) and Assigned(ResponseItem.Value.Schema) then
       begin
         if Options.XDataService then
           ListType := TListType.ltArray
@@ -159,33 +167,33 @@ begin
   MetaParam.RestName := Param.Name;
   MetaParam.CodeName := ProcessNaming(Param.Name, Options.ServiceOptions.ParamNaming);
   case Param.&In of
-    Body:
+    piBody:
       begin
         MetaParam.ParamType := MetaTypeFromSchema(Param.Schema, MethodName + 'Input', TListType.ltAuto);
         MetaParam.Location := TParamLocation.plBody;
       end;
-    Query:
+    piQuery:
       begin
         MetaParam.ParamType := MetaTypeFromSchema(Param.Schema, MethodName + Param.Name, TListType.ltAuto);
         MetaParam.Location := TParamLocation.plQuery;
       end;
-    Path:
+    piPath:
       begin
         MetaParam.ParamType := MetaTypeFromSchema(Param.Schema, MethodName + Param.Name, TListType.ltAuto);
         MetaParam.Location := TParamLocation.plUrl;
       end;
-    FormData:
+    piFormData:
       begin
         MetaParam.ParamType := MetaTypeFromSchema(Param.Schema, MethodName + Param.Name, TListType.ltAuto);
         MetaParam.Location := TParamLocation.plForm;
       end;
-    Header:
+    piHeader:
       begin
         MetaParam.ParamType := MetaTypeFromSchema(Param.Schema, MethodName + Param.Name, TListType.ltAuto);
         MetaParam.Location := TParamLocation.plHeader;
       end;
   else
-    raise EOpenApiAnalyzerException.CreateFmt('Unsupported parameter type: %s', [GetEnumName(TypeInfo(TLocation), Ord(Param.&In))]);
+    raise EOpenApiAnalyzerException.CreateFmt('Unsupported parameter type: %s', [ParamInName(Param.&In, Param.InName)]);
   end;
 end;
 

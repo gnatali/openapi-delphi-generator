@@ -5,10 +5,9 @@ interface
 uses
   Generics.Collections, SysUtils, Classes, TypInfo, StrUtils,
 
-  Bcl.Logging, Bcl.Collections,
-  XData.JSchema.Classes,
-  OpenAPI.V3.Document,
-  OpenAPI.Types,
+  OpenApiGen.Collections,
+  OpenApiGen.Schema,
+  OpenApiGen.V3.Document,
 
   OpenApiGen.Options,
   OpenApiGen.CustomAnalyzer,
@@ -38,6 +37,19 @@ const
 
 implementation
 
+// Indique si le code de reponse HTTP correspond a un succes (1xx/2xx) ou a la reponse par defaut
+function IsSuccessResponse(const Code: string): Boolean;
+var
+  Value: Integer;
+begin
+  if Code = 'default' then
+    Exit(True);
+  if TryStrToInt(Code, Value) then
+    Exit(Value < 300);
+  // Codes generiques du type 2XX
+  Result := (Length(Code) = 3) and CharInSet(Code[1], ['1', '2']);
+end;
+
 function ChooseStr(const S1, S2: string): string;
 begin
   if S1 <> '' then
@@ -52,7 +64,7 @@ procedure TOpenApiAnalyzer.Analyze(ADocument: TOpenApiDocument);
 var
   Path: TPair<string, TPathItem>;
   Schema: TPair<string, TJsonSchema>;
-  Schemas: TOrderedObjectDictionary<string, TJsonSchema>;
+  Schemas: TOrderedObjectMap<TJsonSchema>;
   I: Integer;
 begin
   FDocument := ADocument;
@@ -60,7 +72,7 @@ begin
   // Build meta information
   MetaClient.Clear;
 
-  if (Document.Components <> nil) and (Document.Components.Schemas <> nil) then
+  if Document.Components <> nil then
   begin
     Schemas := Document.Components.Schemas;
     for I := Schemas.Count - 1 downto 0 do
@@ -113,7 +125,7 @@ begin
           SourceParam := ParameterFromReference(Param as TReferenceParameter);
 
         // Avoid duplicated parameters
-        if Method.FindParamRest(Param.Name) <> nil then
+        if Method.FindParamRest(SourceParam.Name) <> nil then
           Continue;
 
         MetaParam := TMetaParam.Create;
@@ -152,7 +164,7 @@ begin
     ProducesJson := False;
     ResponseType := nil;
     for ResponseItem in Operation.Responses do
-      if ((ResponseItem.Key = 'default') or (StrToInt(ResponseItem.Key) < 300)) and Assigned(ResponseItem.Value.Content) then
+      if IsSuccessResponse(ResponseItem.Key) and Assigned(ResponseItem.Value.Content) then
       begin
         for ContentPair in ResponseItem.Value.Content do
           if SameText(MimeTypeJson, ContentPair.Key) then
@@ -193,53 +205,53 @@ end;
 
 procedure TOpenApiAnalyzer.BuildMetaParam(MetaParam: TMetaParam; Param: TParameter; const MethodName: string);
 
-  procedure DefineStyleAndExplode(DefaultStyle: TStyle; out Style: TStyle; out Explode: Boolean);
+  procedure DefineStyleAndExplode(DefaultStyle: TParamStyle; out Style: TParamStyle; out Explode: Boolean);
   begin
-    if Param.Style.IsAssigned then
+    if Param.HasStyle then
       Style := Param.Style
     else
       Style := DefaultStyle;
-    if Param.Explode.IsAssigned then
+    if Param.HasExplode then
       Explode := Param.Explode
     else
-      Explode := Style = TStyle.Form;
+      Explode := Style = TParamStyle.stForm;
   end;
 
 var
-  Style: TStyle;
+  Style: TParamStyle;
   Explode: Boolean;
 begin
   if Param.Schema = nil then
     raise EOpenApiAnalyzerException.CreateFmt('%s.%s: missing schema', [MethodName, Param.Name]);
-  if Param.Content <> nil then
+  if Param.HasContent then
     raise EOpenApiAnalyzerException.CreateFmt('%s.%s: content property not supported', [MethodName, Param.Name]);
 
   MetaParam.RestName := Param.Name;
   MetaParam.CodeName := ProcessNaming(Param.Name, Options.ServiceOptions.ParamNaming);
   case Param.&In of
-    Query:
+    piQuery:
       begin
-        DefineStyleAndExplode(TStyle.Form, Style, Explode);
-        if Style <> TStyle.Form then
-          raise EOpenApiAnalyzerException.CreateFmt('%.%s: style not supported', [MethodName, Param.Name]);
+        DefineStyleAndExplode(TParamStyle.stForm, Style, Explode);
+        if Style <> TParamStyle.stForm then
+          raise EOpenApiAnalyzerException.CreateFmt('%s.%s: style not supported', [MethodName, Param.Name]);
 
         MetaParam.ParamType := MetaTypeFromSchema(Param.Schema, MethodName + Param.Name, TListType.ltAuto);
         MetaParam.Location := TParamLocation.plQuery;
       end;
-    Path:
+    piPath:
       begin
-        DefineStyleAndExplode(TStyle.Simple, Style, Explode);
-        if Style <> TStyle.Simple then
-          raise EOpenApiAnalyzerException.CreateFmt('%.%s: style not supported', [MethodName, Param.Name]);
+        DefineStyleAndExplode(TParamStyle.stSimple, Style, Explode);
+        if Style <> TParamStyle.stSimple then
+          raise EOpenApiAnalyzerException.CreateFmt('%s.%s: style not supported', [MethodName, Param.Name]);
 
         MetaParam.ParamType := MetaTypeFromSchema(Param.Schema, MethodName + Param.Name, TListType.ltAuto);
         MetaParam.Location := TParamLocation.plUrl;
       end;
-    Header:
+    piHeader:
       begin
-        DefineStyleAndExplode(TStyle.Simple, Style, Explode);
-        if Style <> TStyle.Simple then
-          raise EOpenApiAnalyzerException.CreateFmt('%.%s: style not supported', [MethodName, Param.Name]);
+        DefineStyleAndExplode(TParamStyle.stSimple, Style, Explode);
+        if Style <> TParamStyle.stSimple then
+          raise EOpenApiAnalyzerException.CreateFmt('%s.%s: style not supported', [MethodName, Param.Name]);
 
         MetaParam.ParamType := MetaTypeFromSchema(Param.Schema, MethodName + Param.Name, TListType.ltAuto);
         MetaParam.Location := TParamLocation.plHeader;
@@ -251,7 +263,7 @@ begin
 //        MetaParam.Location := TParamLocation.plCookie;
 //      end;
   else
-    raise EOpenApiAnalyzerException.CreateFmt('Unsupported parameter type: %s', [GetEnumName(TypeInfo(TLocation), Ord(Param.&In))]);
+    raise EOpenApiAnalyzerException.CreateFmt('Unsupported parameter type: %s', [ParamInName(Param.&In, Param.InName)]);
   end;
 end;
 
@@ -299,7 +311,7 @@ var
   Server: TServer;
 begin
   Result := '/';
-  if Document.Servers <> nil then
+  if Document.Servers.Count > 0 then
   begin
 //    if Document.Servers.Count > 1 then
 //      raise Exception.Create('Multiple servers are not yet supported');
@@ -325,7 +337,7 @@ function TOpenApiAnalyzer.MetaTypeFromReference(RefSchema: TReferenceSchema; con
 var
   ReferencedSchema: TJsonSchema;
 begin
-  if not Document.Components.Schemas.TryGetValue(RefSchema.SchemaName, ReferencedSchema) then
+  if (Document.Components = nil) or not Document.Components.Schemas.TryGetValue(RefSchema.SchemaName, ReferencedSchema) then
     raise Exception.CreateFmt('Could not solve reference "%s"', [RefSchema.Ref]);
 
   // if it's object, then just reference the type. Otherwise, use the referenced type inline
@@ -339,7 +351,7 @@ function TOpenApiAnalyzer.ParameterFromReference(RefParam: TReferenceParameter):
 var
   ReferencedParameter: TParameter;
 begin
-  if not Document.Components.Parameters.TryGetValue(RefParam.ReferenceName, ReferencedParameter) then
+  if (Document.Components = nil) or not Document.Components.Parameters.TryGetValue(RefParam.ReferenceName, ReferencedParameter) then
     raise Exception.CreateFmt('Could not solve parameter reference "%s"', [RefParam.ReferenceName]);
 
   Result := ReferencedParameter;
