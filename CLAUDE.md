@@ -25,11 +25,12 @@ Delphi code generator from OpenAPI specifications (`https://github.com/gnatali/o
 
 ## 4. Module index
 
-* [Architecture and generation](.claude/rules/architecture.md) — repository layout, processing pipeline (parsing, analysis, code model, writer), generated output and parsing rules to preserve.
+* [Architecture and generation](.claude/rules/architecture.md) — repository layout, processing pipeline (engine, parsing, analysis, code model, writer), generated output and parsing rules to preserve.
 * [Build and tests](.claude/rules/build-and-tests.md) — msbuild commands, DUnit tests, and the output-comparison procedure used to check the generator for regressions.
 
 ## 5. Key directives (project)
 
 * Never reintroduce a third-party dependency in `Source/` (VSoft.CommandLineParser and TMS BIZ were removed): RTL only.
 * The generated source format is frozen (see the architecture module): after any change in `Source/`, regenerate reference specs and compare the output before concluding.
+* No console I/O (`WriteLn`/`ReadLn`) and no file writing outside `OpenApiGen.Main`, `OpenApiGen.CommandLine` and `TConsoleLogger`: the engine (`OpenApiGen.Engine`) returns files and messages in memory.
 * A new unit goes into both the `.dpr` and the `.dproj`; build with `msbuild`, not `dcc32` alone.

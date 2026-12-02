@@ -25,11 +25,12 @@ Générateur de code Delphi à partir de spécifications OpenAPI (`https://githu
 
 ## 4. Index des modules
 
-* [Architecture et génération](.claude/rules/architecture.md) — organisation du dépôt, chaîne de traitement (lecture, analyse, modèle de code, écriture), sortie générée et règles d'analyse à conserver.
+* [Architecture et génération](.claude/rules/architecture.md) — organisation du dépôt, chaîne de traitement (moteur, lecture, analyse, modèle de code, écriture), sortie générée et règles d'analyse à conserver.
 * [Compilation et tests](.claude/rules/build-and-tests.md) — commandes msbuild, tests DUnit et procédure de comparaison des sorties pour détecter les régressions du générateur.
 
 ## 5. Directives clés (projet)
 
 * Ne jamais réintroduire de dépendance tierce dans `Source/` (VSoft.CommandLineParser et TMS BIZ ont été retirés) : RTL uniquement.
 * Le format du source généré est figé (voir le module architecture) : après toute modification de `Source/`, régénérer des specs de référence et comparer les sorties avant de conclure.
+* Aucune entrée/sortie console (`WriteLn`/`ReadLn`) ni écriture de fichier hors de `OpenApiGen.Main`, `OpenApiGen.CommandLine` et `TConsoleLogger` : le moteur (`OpenApiGen.Engine`) rend fichiers et messages en mémoire.
 * Toute nouvelle unité va dans le `.dpr` **et** le `.dproj` ; compiler avec `msbuild`, pas avec `dcc32` seul.

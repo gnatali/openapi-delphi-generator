@@ -35,6 +35,17 @@ Tests\Win32\Debug\OpenApiDelphiGenTests.exe
 
 * Ces tests ne couvrent pas le générateur lui-même (voir ci-dessous).
 
+## Tests du moteur (`Tests/Engine`)
+
+Projet console sans framework (compile les unités de `Source/`), à lancer depuis la racine du dépôt : deux appels successifs identiques, sortie identique aux références `Tests/Ref`, lecteur injecté, erreurs converties en messages, avertissement 3.1 relayé au logger injecté. En `Debug` il active `ReportMemoryLeaksOnShutdown` (contrôle des fuites).
+
+```shell
+msbuild Tests\Engine\EngineTests.dproj /t:Build /p:Config=Debug /p:Platform=Win32
+Tests\Engine\Win32\Debug\EngineTests.exe
+```
+
+Code de sortie 0 si tout passe.
+
 ## Vérifier une modification du générateur (non-régression)
 
 Le filet de sécurité est `Tests/Ref/` (voir son `README.md`) : six scénarios sur des spécifications neutres locales (Swagger 2.0, OpenAPI 3.0, style XData), GUID d'interface fixés par des fichiers `-c`, références sous `Tests/Ref/<scénario>/expected/`.

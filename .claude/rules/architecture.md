@@ -14,18 +14,21 @@ paths:
 
 ## Chaîne de traitement
 
-`OpenApiGen.Main` → lecture du JSON (`System.JSON`) et détection de version → importeur V2 ou V3 → document → analyseur → métadonnées → constructeur de code → écriture Delphi.
+`OpenApiGen.Main` (ligne de commande) → `OpenApiGen.Engine.Run` → lecture du document (`IDocumentReader`), JSON (`System.JSON`) et détection de version → importeur V2 ou V3 → document → analyseur → métadonnées → constructeur de code → écriture Delphi en mémoire (`TGeneratedFile` : chemin + octets) → `Main` écrit les fichiers.
+
+Le moteur n'a aucune sortie console ni écriture de fichier : `Run(TGenRequest): TGenResult` rend `Success`, `ExitCode`, `Files` et `Messages` (`TLogMessage` : niveau, code, texte, cible, clé d'endpoint, chemin JSON ; seuls niveau et texte sont renseignés pour l'instant). Les erreurs sont converties en message `llError` (`Classe: message`), jamais levées. Le lecteur (`Request.Reader`, défaut `TDefaultDocumentReader` : fichier UTF-8 ou http/https) et un journal de relais (`Request.Logger`) sont injectables ; pendant `Run`, le logger courant (`SetLogger`) est un collecteur, restauré ensuite. Pas de deux générations en parallèle : `GetLogger` et `GReserved` (`DelphiWriter`) sont des états globaux non protégés.
 
 | Unité | Rôle |
 | --- | --- |
-| `Main`, `CommandLine`, `Config`, `Options` | Point d'entrée, analyse des arguments, chargement du JSON de configuration (RTTI), options (`TBuilderOptions`). |
+| `Main`, `CommandLine`, `Config`, `Options` | Point d'entrée (arguments, en-tête, écriture des fichiers), chargement du JSON de configuration (RTTI), options (`TBuilderOptions`). |
+| `Engine`, `Output` | Moteur sans console (`Run`, lecteur et journal injectables) ; rendu en mémoire des unités de code (`RenderFiles`, UTF-8 sans BOM). |
 | `Schema` | Modèle JSON Schema (`TJsonSchema` et dérivés) et lecture depuis `System.JSON`. |
 | `V2.Document`, `V3.Document` | Modèles Swagger 2.0 / OpenAPI 3.0 et lecteurs. |
 | `CustomAnalyzer`, `V2.Analyzer`, `V3.Analyzer` | Schémas, chemins et opérations → métadonnées ; nommage, exclusions, résolution des services. |
 | `Metadata` | `TMetaClient`, `TMetaService`, `TMetaMethod`, `IMetaType`… : le contrat entre analyse et génération. |
 | `Builder` | Métadonnées → modèle objet de code (DTO, convertisseurs JSON, services, client). |
 | `CodeDom`, `DelphiWriter` | Modèle objet de code Delphi et écriture du source. |
-| `V2.Importer`, `V3.Importer` | Orchestration et écriture des fichiers. `Collections`, `Logging` : utilitaires. |
+| `V2.Importer`, `V3.Importer` | Orchestration document → fichiers en mémoire. `Collections` : utilitaires. `Logging` : `ILogger` (Error/Info/Warning), `TConsoleLogger`, `SetLogger`. |
 
 ## Sortie générée
 

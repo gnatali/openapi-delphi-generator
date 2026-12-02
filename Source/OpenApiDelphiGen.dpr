@@ -24,7 +24,9 @@ uses
   OpenApiGen.CodeDom in 'OpenApiGen.CodeDom.pas',
   OpenApiGen.DelphiWriter in 'OpenApiGen.DelphiWriter.pas',
   OpenApiGen.Config in 'OpenApiGen.Config.pas',
-  OpenApiGen.V3.Analyzer in 'OpenApiGen.V3.Analyzer.pas';
+  OpenApiGen.V3.Analyzer in 'OpenApiGen.V3.Analyzer.pas',
+  OpenApiGen.Output in 'OpenApiGen.Output.pas',
+  OpenApiGen.Engine in 'OpenApiGen.Engine.pas';
 
 begin
 {$IFDEF DEBUG}
@@ -32,7 +34,7 @@ begin
 {$ENDIF}
 
   try
-    Run;
+    OpenApiGen.Main.Run;
   except
     on E: Exception do
     begin

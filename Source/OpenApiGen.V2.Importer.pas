@@ -3,47 +3,21 @@ unit OpenApiGen.V2.Importer;
 interface
 
 uses
-  System.SysUtils, System.IOUtils, System.JSON,
-  OpenApiGen.V2.Document,
-  OpenApiGen.Builder,
+  System.JSON,
   OpenApiGen.Options,
-  OpenApiGen.V2.Analyzer;
+  OpenApiGen.Output;
 
-procedure GenerateSourceV2(Root: TJSONObject; Options: TBuilderOptions; GenOptions: TGeneratorOptions);
+/// <summary>Genere en memoire les fichiers d'un document Swagger 2.0 (aucune ecriture, aucune console).</summary>
+function GenerateSourceV2(Root: TJSONObject; Options: TBuilderOptions): TArray<TGeneratedFile>;
 
 implementation
 
 uses
-  OpenApiGen.CodeDom,
-  OpenApiGen.DelphiWriter;
+  OpenApiGen.V2.Document,
+  OpenApiGen.Builder,
+  OpenApiGen.V2.Analyzer;
 
-procedure GenerateSource(Importer: TOpenApiImporter; const OutputFolder: string);
-var
-  Generator: TDelphiCodeGenerator;
-  Source: string;
-  FileName: string;
-  CodeUnit: TCodeUnit;
-  FullOutputFolder: string;
-begin
-  FullOutputFolder := TPath.GetFullPath(OutputFolder);
-  TDirectory.CreateDirectory(FullOutputFolder);
-  Generator := TDelphiCodeGenerator.Create;
-  try
-    for CodeUnit in Importer.CodeUnits do
-    begin
-      Source := Generator.GenerateCodeFromUnit(CodeUnit);
-      FileName := TPath.ChangeExtension(CodeUnit.Name, '.pas');
-      FileName := TPath.Combine(OutputFolder, FileName);
-      TFile.WriteAllText(FileName, Source);
-    end;
-
-    WriteLn(Format('Files generated succesfully in folder %s.', [FullOutputFolder]));
-  finally
-    Generator.Free;
-  end;
-end;
-
-procedure GenerateSourceV2(Root: TJSONObject; Options: TBuilderOptions; GenOptions: TGeneratorOptions);
+function GenerateSourceV2(Root: TJSONObject; Options: TBuilderOptions): TArray<TGeneratedFile>;
 var
   Document: TOpenApiDocument;
   Importer: TOpenApiImporter;
@@ -57,7 +31,7 @@ begin
       Importer := TOpenApiImporter.Create(Options);
       try
         Importer.Build(Analyzer.MetaClient);
-        GenerateSource(Importer, GenOptions.OutputFolder);
+        Result := RenderFiles(Importer);
       finally
         Importer.Free;
       end;
@@ -70,4 +44,3 @@ begin
 end;
 
 end.
-
