@@ -1,0 +1,10 @@
+{
+    "ClientName": "DemoXData",
+    "XDataService": true,
+    "ServiceOptions": {
+        "InterfaceGuids": {
+            "IGreetingService": "{5B0F1A10-0009-4C2A-9D11-A1B2C3D4E509}",
+            "IOrderService": "{5B0F1A10-000A-4C2A-9D11-A1B2C3D4E50A}"
+        }
+    }
+}

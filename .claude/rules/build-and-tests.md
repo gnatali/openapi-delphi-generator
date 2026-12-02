@@ -37,14 +37,18 @@ Tests\Win32\Debug\OpenApiDelphiGenTests.exe
 
 ## Vérifier une modification du générateur (non-régression)
 
-Il n'y a pas de test automatique du générateur : on compare les sorties.
+Le filet de sécurité est `Tests/Ref/` (voir son `README.md`) : six scénarios sur des spécifications neutres locales (Swagger 2.0, OpenAPI 3.0, style XData), GUID d'interface fixés par des fichiers `-c`, références sous `Tests/Ref/<scénario>/expected/`.
 
-1. Avant de modifier : générer des clients de référence avec le dernier exécutable sain.
-2. Après : régénérer avec les mêmes arguments dans un autre dossier et comparer octet à octet.
-3. Neutraliser seulement les GUID d'interface aléatoires (ou fournir `InterfaceGuids` dans un fichier `-c`).
-4. Couvrir au minimum : une spec OpenAPI 3.0 et une Swagger 2.0, les trois modes `-m`, `XDataService: true` et un fichier de configuration de nommage.
+```shell
+powershell -NoProfile -ExecutionPolicy Bypass -File Tests\Ref\Compare-Generator.ps1
+```
 
-Jeux de référence : `Samples/PetStoreImport.bat` et `Samples/*ImportConfig.json` (clients de `Tests/PetStore*`).
+* Code de sortie 0 si tous les octets sont identiques, 1 au moindre écart. À lancer avant de conclure toute modification de `Source/`.
+* `-Update` régénère les références : seulement avec un exécutable sain et un changement de sortie décidé.
+* Un nouveau cas de sortie (option, mode, spécification) devient un scénario de `Tests/Ref/scenarios.json`, avec ses `InterfaceGuids`.
+* Les références ont été produites par l'exécutable du commit `835997a`.
+
+Pour les spécifications réelles (hors dépôt), comparer en plus avec le dernier exécutable sain, en neutralisant seulement les GUID d'interface aléatoires. Jeux d'exemple : `Samples/PetStoreImport.bat` et `Samples/*ImportConfig.json` (clients de `Tests/PetStore*`).
 
 ## Pièges
 

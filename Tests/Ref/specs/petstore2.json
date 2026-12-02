@@ -1,0 +1,162 @@
+{
+  "swagger": "2.0",
+  "info": { "title": "Demo Boutique animaux (Swagger 2.0)", "version": "1.0.0", "description": "Specification neutre ecrite pour les tests de non-regression du generateur." },
+  "host": "demo.example.test",
+  "basePath": "/v2",
+  "schemes": [ "https" ],
+  "tags": [
+    { "name": "pet", "description": "Gestion des animaux" },
+    { "name": "store", "description": "Commandes" },
+    { "name": "user", "description": "Utilisateurs" }
+  ],
+  "paths": {
+    "/pet": {
+      "post": {
+        "tags": [ "pet" ], "summary": "Ajoute un animal", "operationId": "addPet",
+        "consumes": [ "application/json" ], "produces": [ "application/json" ],
+        "parameters": [ { "in": "body", "name": "body", "required": true, "schema": { "$ref": "#/definitions/Pet" } } ],
+        "responses": { "200": { "description": "OK", "schema": { "$ref": "#/definitions/Pet" } }, "405": { "description": "Entree invalide" } }
+      },
+      "put": {
+        "tags": [ "pet" ], "summary": "Modifie un animal", "operationId": "updatePet",
+        "consumes": [ "application/json" ], "produces": [ "application/json" ],
+        "parameters": [ { "in": "body", "name": "body", "required": true, "schema": { "$ref": "#/definitions/Pet" } } ],
+        "responses": { "200": { "description": "OK", "schema": { "$ref": "#/definitions/Pet" } } }
+      }
+    },
+    "/pet/findByStatus": {
+      "get": {
+        "tags": [ "pet" ], "summary": "Recherche par statut", "description": "Plusieurs statuts possibles, separes par des virgules.", "operationId": "findPetsByStatus",
+        "produces": [ "application/json" ],
+        "parameters": [
+          { "name": "status", "in": "query", "required": true, "type": "array", "items": { "type": "string", "enum": [ "available", "pending", "sold" ], "default": "available" }, "collectionFormat": "csv" },
+          { "name": "limit", "in": "query", "required": false, "type": "integer", "format": "int32" }
+        ],
+        "responses": { "200": { "description": "OK", "schema": { "type": "array", "items": { "$ref": "#/definitions/Pet" } } } }
+      }
+    },
+    "/pet/{petId}": {
+      "get": {
+        "tags": [ "pet" ], "summary": "Lit un animal", "operationId": "getPetById",
+        "produces": [ "application/json" ],
+        "parameters": [ { "name": "petId", "in": "path", "required": true, "type": "integer", "format": "int64" } ],
+        "responses": { "200": { "description": "OK", "schema": { "$ref": "#/definitions/Pet" } }, "404": { "description": "Introuvable" } }
+      },
+      "delete": {
+        "tags": [ "pet" ], "summary": "Supprime un animal", "operationId": "deletePet",
+        "parameters": [
+          { "name": "api_key", "in": "header", "required": false, "type": "string" },
+          { "name": "petId", "in": "path", "required": true, "type": "integer", "format": "int64" }
+        ],
+        "responses": { "204": { "description": "Supprime" } }
+      }
+    },
+    "/store/order": {
+      "post": {
+        "tags": [ "store" ], "summary": "Passe une commande", "operationId": "placeOrder",
+        "consumes": [ "application/json" ], "produces": [ "application/json" ],
+        "parameters": [ { "in": "body", "name": "body", "required": true, "schema": { "$ref": "#/definitions/Order" } } ],
+        "responses": { "200": { "description": "OK", "schema": { "$ref": "#/definitions/Order" } } }
+      }
+    },
+    "/store/order/{orderId}": {
+      "get": {
+        "tags": [ "store" ], "summary": "Lit une commande", "operationId": "getOrderById",
+        "produces": [ "application/json" ],
+        "parameters": [ { "name": "orderId", "in": "path", "required": true, "type": "integer", "format": "int64" } ],
+        "responses": { "200": { "description": "OK", "schema": { "$ref": "#/definitions/Order" } } }
+      },
+      "delete": {
+        "tags": [ "store" ], "summary": "Annule une commande", "operationId": "deleteOrder",
+        "parameters": [ { "name": "orderId", "in": "path", "required": true, "type": "integer", "format": "int64" } ],
+        "responses": { "204": { "description": "Annulee" } }
+      }
+    },
+    "/user": {
+      "post": {
+        "tags": [ "user" ], "summary": "Cree un utilisateur", "operationId": "createUser",
+        "consumes": [ "application/json" ],
+        "parameters": [ { "in": "body", "name": "body", "required": true, "schema": { "$ref": "#/definitions/User" } } ],
+        "responses": { "201": { "description": "Cree" } }
+      }
+    },
+    "/user/login": {
+      "get": {
+        "tags": [ "user" ], "summary": "Ouvre une session", "operationId": "loginUser",
+        "produces": [ "application/json" ],
+        "parameters": [
+          { "name": "username", "in": "query", "required": true, "type": "string" },
+          { "name": "password", "in": "query", "required": true, "type": "string" }
+        ],
+        "responses": { "200": { "description": "OK", "schema": { "type": "string" } } }
+      }
+    },
+    "/user/{username}": {
+      "get": {
+        "tags": [ "user" ], "summary": "Lit un utilisateur", "operationId": "getUserByName",
+        "produces": [ "application/json" ],
+        "parameters": [ { "name": "username", "in": "path", "required": true, "type": "string" } ],
+        "responses": { "200": { "description": "OK", "schema": { "$ref": "#/definitions/User" } } }
+      },
+      "put": {
+        "tags": [ "user" ], "summary": "Modifie un utilisateur", "operationId": "updateUser",
+        "consumes": [ "application/json" ],
+        "parameters": [
+          { "name": "username", "in": "path", "required": true, "type": "string" },
+          { "in": "body", "name": "body", "required": true, "schema": { "$ref": "#/definitions/User" } }
+        ],
+        "responses": { "204": { "description": "Modifie" } }
+      }
+    }
+  },
+  "definitions": {
+    "Category": {
+      "type": "object",
+      "properties": { "id": { "type": "integer", "format": "int64" }, "name": { "type": "string" } }
+    },
+    "Tag": {
+      "type": "object",
+      "properties": { "id": { "type": "integer", "format": "int64" }, "name": { "type": "string" } }
+    },
+    "Pet": {
+      "type": "object",
+      "required": [ "name", "photoUrls" ],
+      "properties": {
+        "id": { "type": "integer", "format": "int64" },
+        "category": { "$ref": "#/definitions/Category" },
+        "name": { "type": "string", "description": "Nom de l'animal" },
+        "photoUrls": { "type": "array", "items": { "type": "string" } },
+        "tags": { "type": "array", "items": { "$ref": "#/definitions/Tag" } },
+        "weight": { "type": "number", "format": "float" },
+        "birthDate": { "type": "string", "format": "date" },
+        "status": { "type": "string", "description": "Statut dans la boutique", "enum": [ "available", "pending", "sold" ] }
+      }
+    },
+    "Order": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer", "format": "int64" },
+        "petId": { "type": "integer", "format": "int64" },
+        "quantity": { "type": "integer", "format": "int32" },
+        "shipDate": { "type": "string", "format": "date-time" },
+        "status": { "type": "string", "enum": [ "placed", "approved", "delivered" ] },
+        "complete": { "type": "boolean", "default": false },
+        "total": { "type": "number", "format": "double" }
+      }
+    },
+    "User": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer", "format": "int64" },
+        "username": { "type": "string" },
+        "email": { "type": "string" },
+        "password": { "type": "string" },
+        "userStatus": { "type": "integer", "format": "int32" },
+        "address": {
+          "type": "object",
+          "properties": { "street": { "type": "string" }, "city": { "type": "string" } }
+        }
+      }
+    }
+  }
+}

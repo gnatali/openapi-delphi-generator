@@ -1,0 +1,52 @@
+{
+  "openapi": "3.0.3",
+  "info": { "title": "Demo service XData", "version": "1.0.0", "description": "Specification neutre au style XData (operationId Service.Methode), pour les tests de non-regression." },
+  "servers": [ { "url": "https://demo.example.test/tms/xdata" } ],
+  "paths": {
+    "/IGreetingService/SayHello": {
+      "post": {
+        "operationId": "IGreetingService.SayHello",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": [ "name" ], "properties": { "name": { "type": "string" } } } } } },
+        "responses": { "200": { "description": "OK", "content": { "application/json": { "schema": { "type": "object", "properties": { "value": { "type": "string" } } } } } } }
+      }
+    },
+    "/IGreetingService/Count": {
+      "get": {
+        "operationId": "IGreetingService.Count",
+        "responses": { "200": { "description": "OK", "content": { "application/json": { "schema": { "type": "object", "properties": { "value": { "type": "integer", "format": "int32" } } } } } } }
+      }
+    },
+    "/IOrderService/Create": {
+      "post": {
+        "operationId": "IOrderService.Create",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OrderDto" } } } },
+        "responses": { "200": { "description": "OK", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OrderDto" } } } } }
+      }
+    },
+    "/IOrderService/List": {
+      "get": {
+        "operationId": "IOrderService.List",
+        "parameters": [ { "name": "page", "in": "query", "required": false, "schema": { "type": "integer", "format": "int32" } } ],
+        "responses": { "200": { "description": "OK", "content": { "application/json": { "schema": { "type": "object", "properties": { "value": { "type": "array", "items": { "$ref": "#/components/schemas/OrderDto" } } } } } } } }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "LineDto": {
+        "type": "object",
+        "properties": { "sku": { "type": "string" }, "quantity": { "type": "integer", "format": "int32" }, "price": { "type": "number", "format": "double" } }
+      },
+      "OrderDto": {
+        "type": "object",
+        "required": [ "id" ],
+        "properties": {
+          "id": { "type": "integer", "format": "int64" },
+          "customer": { "type": "string" },
+          "created": { "type": "string", "format": "date-time" },
+          "lines": { "type": "array", "items": { "$ref": "#/components/schemas/LineDto" } }
+        }
+      }
+    }
+  }
+}

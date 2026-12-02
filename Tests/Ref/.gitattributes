@@ -1,0 +1,3 @@
+# Les references sont comparees octet a octet : git ne doit jamais convertir les fins de ligne.
+*.pas -text
+*.json -text

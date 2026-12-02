@@ -1,0 +1,10 @@
+{
+    "ClientName": "DemoStore2",
+    "ServiceOptions": {
+        "InterfaceGuids": {
+            "IPetService": "{5B0F1A10-0001-4C2A-9D11-A1B2C3D4E501}",
+            "IStoreService": "{5B0F1A10-0002-4C2A-9D11-A1B2C3D4E502}",
+            "IUserService": "{5B0F1A10-0003-4C2A-9D11-A1B2C3D4E503}"
+        }
+    }
+}
