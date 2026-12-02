@@ -1,6 +1,6 @@
 # CLAUDE.md: openapi-delphi-generator
 
-Delphi code generator from OpenAPI specifications (`https://github.com/gnatali/openapi-delphi-generator`). [To be specified: target Delphi versions, supported OpenAPI versions, and generation scope.]
+Delphi code generator from OpenAPI specifications (`https://github.com/gnatali/openapi-delphi-generator`). Targets Delphi 11 or later (Win32 console tool, RTL only, no third-party dependency). Reads Swagger 2.0 and OpenAPI 3.0 documents (3.1 partially, with a warning) from a file or a URL and generates a Delphi REST client: DTO classes, JSON converters and service interfaces/classes, plus an XData flavour. The generated code relies on the units in `Dist/`.
 
 ## 1. Size rule (permanent)
 
@@ -10,9 +10,10 @@ Delphi code generator from OpenAPI specifications (`https://github.com/gnatali/o
 
 ## 2. Language and Git (permanent)
 
-* **Code comments, technical documentation, commit messages, this file and `.claude/rules/` are written in French.** [Adjust if the repository follows a different language convention.]
-* User documentation (`README.md`, `[docs/*.en.md]`) is written in `[Reference Language]`, and **translated into `[Secondary Language]`** (`[README.fr.md]`, `[docs/*.fr.md]`). Any change to one is carried over to the other in the same commit. [Remove if the repository is monolingual.]
+* **Code comments, technical documentation, commit messages, this file and `.claude/rules/` are written in French.** (`CLAUDE.FR.md` is the French mirror of this file; keep both in sync in the same commit.)
+* User documentation (`README.md`) is written in English; the repository is monolingual, there is no translation to maintain.
 * Conversations with Guillaume are in French.
+* Never commit build output (`Win32/`, `*.exe`, `*.dcu`); `CLAUDE.md` files are tracked.
 
 ## 3. `.claude/rules/` modules (loaded by Claude Code)
 
@@ -24,5 +25,11 @@ Delphi code generator from OpenAPI specifications (`https://github.com/gnatali/o
 
 ## 4. Module index
 
-* [Architecture and generation](.claude/rules/architecture.md) — [To complete: repository layout, OpenAPI parsing, Delphi emitters/templates, and generated output.]
-* [Build and tests](.claude/rules/build-and-tests.md) — [To complete: build commands, test suites, and sample OpenAPI specs.]
+* [Architecture and generation](.claude/rules/architecture.md) — repository layout, processing pipeline (parsing, analysis, code model, writer), generated output and parsing rules to preserve.
+* [Build and tests](.claude/rules/build-and-tests.md) — msbuild commands, DUnit tests, and the output-comparison procedure used to check the generator for regressions.
+
+## 5. Key directives (project)
+
+* Never reintroduce a third-party dependency in `Source/` (VSoft.CommandLineParser and TMS BIZ were removed): RTL only.
+* The generated source format is frozen (see the architecture module): after any change in `Source/`, regenerate reference specs and compare the output before concluding.
+* A new unit goes into both the `.dpr` and the `.dproj`; build with `msbuild`, not `dcc32` alone.

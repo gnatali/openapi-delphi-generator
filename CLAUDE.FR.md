@@ -1,6 +1,6 @@
 # CLAUDE.md : openapi-delphi-generator
 
-Générateur de code Delphi à partir de spécifications OpenAPI (`https://github.com/gnatali/openapi-delphi-generator`). [À préciser : versions Delphi ciblées, versions OpenAPI supportées et périmètre exact de génération.]
+Générateur de code Delphi à partir de spécifications OpenAPI (`https://github.com/gnatali/openapi-delphi-generator`). Cible Delphi 11 ou plus récent (outil console Win32, RTL uniquement, aucune dépendance tierce). Lit des documents Swagger 2.0 et OpenAPI 3.0 (3.1 partiellement, avec avertissement) depuis un fichier ou une URL et génère un client REST Delphi : classes DTO, convertisseurs JSON et interfaces/classes de service, ainsi qu'une variante XData. Le code généré s'appuie sur les unités de `Dist/`.
 
 ## 1. Règle de taille (permanente)
 
@@ -10,9 +10,10 @@ Générateur de code Delphi à partir de spécifications OpenAPI (`https://githu
 
 ## 2. Langue et Git (permanentes)
 
-* **Les commentaires de code, la documentation technique, les messages de commit, ce fichier et `.claude/rules/` sont rédigés en français.** [À adapter si le dépôt suit une autre convention de langue.]
-* La documentation utilisateur (`README.md`, `[docs/*.en.md]`) est rédigée en `[Langue de référence]`, et **traduite en `[Langue secondaire]`** (`[README.fr.md]`, `[docs/*.fr.md]`). Toute modification sur l'une est reportée sur l'autre dans le même commit. [À supprimer si le dépôt est monolingue.]
+* **Les commentaires de code, la documentation technique, les messages de commit, ce fichier et `.claude/rules/` sont rédigés en français.** (`CLAUDE.FR.md` est le miroir français de `CLAUDE.md` : les maintenir synchronisés dans le même commit.)
+* La documentation utilisateur (`README.md`) est rédigée en anglais ; le dépôt est monolingue, aucune traduction à maintenir.
 * Les conversations avec Guillaume se font en français.
+* Ne jamais committer les sorties de build (`Win32/`, `*.exe`, `*.dcu`) ; les fichiers `CLAUDE` sont suivis.
 
 ## 3. Modules `.claude/rules/` (chargés par Claude Code)
 
@@ -24,5 +25,11 @@ Générateur de code Delphi à partir de spécifications OpenAPI (`https://githu
 
 ## 4. Index des modules
 
-* [Architecture et génération](.claude/rules/architecture.md) — [À compléter : structure du projet, parsing OpenAPI, templates/émetteurs Delphi et code généré.]
-* [Compilation et tests](.claude/rules/build-and-tests.md) — [À compléter : commandes de build, suites de tests et jeux de spécifications OpenAPI de référence.]
+* [Architecture et génération](.claude/rules/architecture.md) — organisation du dépôt, chaîne de traitement (lecture, analyse, modèle de code, écriture), sortie générée et règles d'analyse à conserver.
+* [Compilation et tests](.claude/rules/build-and-tests.md) — commandes msbuild, tests DUnit et procédure de comparaison des sorties pour détecter les régressions du générateur.
+
+## 5. Directives clés (projet)
+
+* Ne jamais réintroduire de dépendance tierce dans `Source/` (VSoft.CommandLineParser et TMS BIZ ont été retirés) : RTL uniquement.
+* Le format du source généré est figé (voir le module architecture) : après toute modification de `Source/`, régénérer des specs de référence et comparer les sorties avant de conclure.
+* Toute nouvelle unité va dans le `.dpr` **et** le `.dproj` ; compiler avec `msbuild`, pas avec `dcc32` seul.
