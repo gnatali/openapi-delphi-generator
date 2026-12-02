@@ -105,3 +105,7 @@ Source/version.res
 Tests/Win32/Debug/dunit.ini
 Tests/OpenApiDelphiGenTests.res
 *.dsv
+
+# Sorties de compilation Delphi
+Source/Win32/
+Tests/Win32/

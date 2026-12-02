@@ -141,6 +141,13 @@ end;
 
 You can compile and run the test project also without any dependencies. The tests were created using DUnit for maximum compatibility with several Delphi versions. 
 
+The tests use the generated PetStore client against the public `petstore.swagger.io` API, so they need an Internet connection. To get a console runner instead of the GUI one, define `CONSOLE_TESTRUNNER`:
+
+```shell
+msbuild Tests\OpenApiDelphiGenTests.dproj /t:Build /p:Config=Debug /p:Platform=Win32 /p:DCC_Define=CONSOLE_TESTRUNNER
+Tests\Win32\Debug\OpenApiDelphiGenTests.exe
+```
+
 ## Compiling the generator tool
 
 The generator tool has no 3rd party dependency: it only uses the units shipped with Delphi (the command-line parser, the OpenAPI/JSON Schema reader, the Delphi code model and writer are all part of the sources). Just open `Source\OpenApiDelphiGen.dproj` in Delphi and build it, or build it from a command prompt with `msbuild`:
@@ -160,7 +167,29 @@ msbuild Source\OpenApiDelphiGen.dproj /t:Build /p:Config=Release /p:Platform=Win
 | `-m`, `-mode:<mode>` | `SingleClientFromOperationId`, `MultipleClientsFromFirstTagAndOperationId` or `MultipleClientsFromXDataOperationId`. |
 | `-c`, `-config:<file>` | JSON file with the detailed options (naming rules, `InterfaceGuids`, `ExcludeSchemas`, `ExcludeProps`, `ExcludeMethods`, `ForceInt64`, `XDataService`...). |
 
-Values can be given as `-i:value`, `-i=value`, `-i value` or with the long names (`--input:value`). Use `-h` or `--help` to display the usage.
+Values can be given as `-i:value`, `-i=value`, `-i value` or with the long names (`--input:value`). Use `-h` or `--help` to display the usage. The exit code is `0` on success and `1` when the command line is invalid or the generation fails.
+
+Example of configuration file (property names are not case sensitive, unknown properties are rejected):
+
+```json
+{
+    "ClientName": "PetStore3",
+    "ForceInt64": false,
+    "ExcludeSchemas": ["Internal*"],
+    "ServiceOptions": {
+        "SolvingMode": "MultipleClientsFromFirstTagAndOperationId",
+        "InterfaceGuids": {
+            "IPetService": "{1B571204-1E67-4BF3-A9E9-9C1489E8FF0C}"
+        }
+    }
+}
+```
+
+### Notes
+
+* Operations that cannot be imported (for example a request body that is not JSON, such as `multipart/form-data`) are skipped and a `Warning:` line is displayed for each of them.
+* Parameters declared at path level are added to every operation of the path, and `$ref` to `components/requestBodies`, `components/responses` and `components/parameters` (`#/parameters` and `#/responses` in Swagger 2.0) are resolved.
+* `anyOf` is handled like `oneOf` (the first schema is used). OpenAPI 3.1 documents are processed as OpenAPI 3.0 with a warning, so only the constructs supported by 3.0 are taken into account.
 
 ## License
 
