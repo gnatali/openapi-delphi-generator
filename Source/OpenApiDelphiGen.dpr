@@ -26,7 +26,11 @@ uses
   OpenApiGen.Config in 'OpenApiGen.Config.pas',
   OpenApiGen.V3.Analyzer in 'OpenApiGen.V3.Analyzer.pas',
   OpenApiGen.Output in 'OpenApiGen.Output.pas',
-  OpenApiGen.Engine in 'OpenApiGen.Engine.pas';
+  OpenApiGen.Engine in 'OpenApiGen.Engine.pas',
+  OpenApiGen.EndpointKeys in 'OpenApiGen.EndpointKeys.pas',
+  OpenApiGen.Selection in 'OpenApiGen.Selection.pas',
+  OpenApiGen.Settings in 'OpenApiGen.Settings.pas',
+  OpenApiGen.Project in 'OpenApiGen.Project.pas';
 
 begin
 {$IFDEF DEBUG}

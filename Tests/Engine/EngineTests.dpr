@@ -24,43 +24,13 @@ uses
   OpenApiGen.V2.Document in '..\..\Source\OpenApiGen.V2.Document.pas',
   OpenApiGen.V3.Document in '..\..\Source\OpenApiGen.V3.Document.pas',
   OpenApiGen.CodeDom in '..\..\Source\OpenApiGen.CodeDom.pas',
-  OpenApiGen.DelphiWriter in '..\..\Source\OpenApiGen.DelphiWriter.pas';
-
-type
-  /// <summary>Lecteur en memoire : le moteur ne touche pas au disque pour le document.</summary>
-  TMemoryReader = class(TInterfacedObject, IDocumentReader)
-  private
-    FContent: string;
-  public
-    constructor Create(const Content: string);
-    function Read(const Source: string; out BaseUrl: string): string;
-  end;
-
-var
-  Failures: Integer = 0;
-
-constructor TMemoryReader.Create(const Content: string);
-begin
-  inherited Create;
-  FContent := Content;
-end;
-
-function TMemoryReader.Read(const Source: string; out BaseUrl: string): string;
-begin
-  BaseUrl := '';
-  Result := FContent;
-end;
-
-procedure Check(Condition: Boolean; const What: string);
-begin
-  if Condition then
-    Writeln('[OK]    ', What)
-  else
-  begin
-    Writeln('[ECHEC] ', What);
-    Inc(Failures);
-  end;
-end;
+  OpenApiGen.DelphiWriter in '..\..\Source\OpenApiGen.DelphiWriter.pas',
+  OpenApiGen.EndpointKeys in '..\..\Source\OpenApiGen.EndpointKeys.pas',
+  OpenApiGen.Selection in '..\..\Source\OpenApiGen.Selection.pas',
+  OpenApiGen.Settings in '..\..\Source\OpenApiGen.Settings.pas',
+  OpenApiGen.Project in '..\..\Source\OpenApiGen.Project.pas',
+  TestSupport in 'TestSupport.pas',
+  SettingsTests in 'SettingsTests.pas';
 
 function LoadOptions(const ConfigPath: string): TBuilderOptions;
 begin
@@ -205,6 +175,7 @@ begin
     TestInjectedReader;
     TestInvalidDocument;
     TestWarningAndLogger;
+    RunSettingsTests;
   except
     on E: Exception do
     begin

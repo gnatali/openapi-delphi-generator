@@ -32,5 +32,5 @@ Delphi code generator from OpenAPI specifications (`https://github.com/gnatali/o
 
 * Never reintroduce a third-party dependency in `Source/` (VSoft.CommandLineParser and TMS BIZ were removed): RTL only.
 * The generated source format is frozen (see the architecture module): after any change in `Source/`, regenerate reference specs and compare the output before concluding.
-* No console I/O (`WriteLn`/`ReadLn`) and no file writing outside `OpenApiGen.Main`, `OpenApiGen.CommandLine` and `TConsoleLogger`: the engine (`OpenApiGen.Engine`) returns files and messages in memory.
+* No console I/O (`WriteLn`/`ReadLn`) outside `OpenApiGen.Main`, `OpenApiGen.CommandLine` and `TConsoleLogger`; no file writing outside `OpenApiGen.Main` and `OpenApiGen.Project`: the engine (`OpenApiGen.Engine`) returns files and messages in memory.
 * A new unit goes into both the `.dpr` and the `.dproj`; build with `msbuild`, not `dcc32` alone.

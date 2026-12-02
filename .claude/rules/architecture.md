@@ -21,7 +21,9 @@ Le moteur n'a aucune sortie console ni écriture de fichier : `Run(TGenRequest):
 | Unité | Rôle |
 | --- | --- |
 | `Main`, `CommandLine`, `Config`, `Options` | Point d'entrée (arguments, en-tête, écriture des fichiers), chargement du JSON de configuration (RTTI), options (`TBuilderOptions`). |
-| `Engine`, `Output` | Moteur sans console (`Run`, lecteur et journal injectables) ; rendu en mémoire des unités de code (`RenderFiles`, UTF-8 sans BOM). |
+| `Engine`, `Output` | Moteur sans console (`Run`, `ListEndpointsOf`, lecteur et journal injectables) ; rendu en mémoire des unités de code (`RenderFiles`, UTF-8 sans BOM, fichier = nom d'unité + `.pas`). |
+| `EndpointKeys`, `Selection` | Clé d'endpoint `METHODE chemin` et clé logique (sans `/api/vN`, `{x}` → `{}`) ; sélection des opérations et élagage des schémas inatteignables, sur le JSON avant l'analyse. |
+| `Settings`, `Project` | Fichier de paramétrage (`-s`, JSON strict à chemins d'erreur) ; génération par cible et `-check` octet à octet (codes 0/1/2). |
 | `Schema` | Modèle JSON Schema (`TJsonSchema` et dérivés) et lecture depuis `System.JSON`. |
 | `V2.Document`, `V3.Document` | Modèles Swagger 2.0 / OpenAPI 3.0 et lecteurs. |
 | `CustomAnalyzer`, `V2.Analyzer`, `V3.Analyzer` | Schémas, chemins et opérations → métadonnées ; nommage, exclusions, résolution des services. |
@@ -29,6 +31,15 @@ Le moteur n'a aucune sortie console ni écriture de fichier : `Run(TGenRequest):
 | `Builder` | Métadonnées → modèle objet de code (DTO, convertisseurs JSON, services, client). |
 | `CodeDom`, `DelphiWriter` | Modèle objet de code Delphi et écriture du source. |
 | `V2.Importer`, `V3.Importer` | Orchestration document → fichiers en mémoire. `Collections` : utilitaires. `Logging` : `ILogger` (Error/Info/Warning), `TConsoleLogger`, `SetLogger`. |
+
+## Mode paramétrage (`-s`, `-check`)
+
+* `OpenApiDelphiGen -s:<paramétrage.json> [-check]` ; incompatible avec `-i -o -n -u -m -c` (code 2). Pas d'en-tête de version ; rapport « cible: fichier: statut » sur stdout ; messages `error|warning CODE: texte [cible, endpoint, chemin]` sur stderr.
+* Codes de retour (mode `-s` seulement) : 0 réussi ou identique, 1 écart (`-check`), 2 erreur. Le mode historique garde 0 et 1.
+* Format version 1 : `version`, `swagger`, `options` (mêmes propriétés que `-c`), `targets[]` = `name`, `outputDir`, `units` (`client`, `model`, `json`, noms à points acceptés), `interfaceGuids`, `endpoints` (`"all"` ou `[{ "key": "GET /x" }]`). Toute autre clé est `E-CLE-INCONNUE` (les clés des jalons suivants s'ajoutent à leur jalon). Chemins relatifs au fichier de paramétrage.
+* Le moteur reçoit `Selection.Enabled` : opérations non cochées retirées, schémas inatteignables élagués (jamais lus), puis analyse **stricte** (`Strict` sur les analyseurs et le constructeur) : un endpoint ou schéma atteignable que le générateur ne sait pas produire est `E-ENDPOINT-NON-GENERE`, une collision de noms de méthode ou de DTO de structure différente `E-COLLISION`, un GUID d'interface absent ou invalide `E-GUID`. Hors mode strict, avertissement et endpoint ignoré comme avant.
+* Les erreurs typées sont des `EGeneratorError` (code, clé d'endpoint, chemin JSON). Codes déjà émis : `E-PARAM-ILLISIBLE`, `E-VERSION`, `E-CLE-INCONNUE`, `E-SWAGGER-ILLISIBLE`, `E-ENDPOINT-DISPARU`, `E-ENDPOINT-DOUBLON`, `E-VERSION-MELANGEE`, `E-COLLISION`, `E-ENDPOINT-NON-GENERE`, `E-GUID`, `E-ECRITURE`, `W-3.1`, plus `E-GENERATION` (toute autre erreur, hors catalogue du brief). Les codes des fonctions à venir (réponses, amorçage, découpage d'URL…) viennent avec leur jalon.
+* `-check` : fichier absent = écart, fichiers en trop ignorés, écart limité aux fins de ligne signalé à part ; ne réécrit jamais ; la génération ne réécrit pas un fichier identique.
 
 ## Sortie générée
 

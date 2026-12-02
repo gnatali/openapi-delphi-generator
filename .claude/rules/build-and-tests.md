@@ -37,7 +37,7 @@ Tests\Win32\Debug\OpenApiDelphiGenTests.exe
 
 ## Tests du moteur (`Tests/Engine`)
 
-Projet console sans framework (compile les unités de `Source/`), à lancer depuis la racine du dépôt : deux appels successifs identiques, sortie identique aux références `Tests/Ref`, lecteur injecté, erreurs converties en messages, avertissement 3.1 relayé au logger injecté. En `Debug` il active `ReportMemoryLeaksOnShutdown` (contrôle des fuites).
+Projet console sans framework (compile les unités de `Source/`), à lancer depuis la racine du dépôt : deux appels successifs identiques, sortie identique aux références `Tests/Ref`, lecteur injecté, erreurs converties en messages, avertissement 3.1 relayé au logger injecté. `SettingsTests.pas` couvre le mode paramétrage : clés d'endpoint, sélection et élagage (Swagger 2.0 et 3.0), erreurs du paramétrage avec codes et chemins, mode strict (endpoint ou schéma illisible, collisions, GUID), noms d'unités à points, génération et `-check` sur un dossier temporaire. En `Debug` il active `ReportMemoryLeaksOnShutdown` (contrôle des fuites).
 
 ```shell
 msbuild Tests\Engine\EngineTests.dproj /t:Build /p:Config=Debug /p:Platform=Win32
@@ -55,6 +55,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File Tests\Ref\Compare-Generator.
 ```
 
 * Code de sortie 0 si tous les octets sont identiques, 1 au moindre écart. À lancer avant de conclure toute modification de `Source/`.
+* `Tests/Ref/Compare-Settings.ps1` vérifie le mode `-s` : chaque scénario a un `<scénario>/settings.json` (sortie = `expected/`) qui doit donner `-s -check` = 0, donc la même sortie que le mode historique ; il vérifie aussi les codes de retour 0/1/2 de la ligne de commande. Les deux scripts doivent sortir 0.
 * `-Update` régénère les références : seulement avec un exécutable sain et un changement de sortie décidé.
 * Un nouveau cas de sortie (option, mode, spécification) devient un scénario de `Tests/Ref/scenarios.json`, avec ses `InterfaceGuids`.
 * Les références ont été produites par l'exécutable du commit `835997a`.

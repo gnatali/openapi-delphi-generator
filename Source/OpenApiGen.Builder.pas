@@ -31,6 +31,7 @@ type
     FOptions: TBuilderOptions;
     FMetaClient: TMetaClient;
     FOwnsOptions: Boolean;
+    FStrict: Boolean;
 
     FRestServiceType: TCodeTypeDeclaration;
     FJsonConverterType: TCodeTypeDeclaration;
@@ -74,6 +75,8 @@ type
     procedure Build(AMetaClient: TMetaClient);
     function CodeUnits: TArray<TCodeUnit>;
     property Options: TBuilderOptions read FOptions;
+    /// <summary>Mode parametrage : un GUID d'interface absent ou invalide est une erreur (E-GUID).</summary>
+    property Strict: Boolean read FStrict write FStrict;
 
     property OnMethodCreated: TMethodCreatedProc read FOnMethodCreated write FOnMethodCreated;
     property OnPropCreated: TPropCreatedProc read FOnPropCreated write FOnPropCreated;
@@ -91,6 +94,14 @@ implementation
 const
   cFromJsonValue = 'FromJsonValue';
   cJsonValue = 'TJSONValue';
+
+function UnitNameOrDefault(const Custom, Fallback: string): string;
+begin
+  if Custom <> '' then
+    Result := Custom
+  else
+    Result := Fallback;
+end;
 
 { TOpenApiImporter }
 
@@ -963,10 +974,18 @@ begin
   Service.Name := MetaService.InterfaceName;
   Service.InterfaceGuid := TGUID.NewGuid;
   if Options.ServiceOptions.InterfaceGuids.TryGetValue(MetaService.InterfaceName, GuidStr) then
+  begin
     try
       Service.InterfaceGuid := StringToGuid(GuidStr);
     except
+      // Mode parametrage : un GUID invalide est une erreur ; mode historique : GUID aleatoire
+      if FStrict then
+        raise EGeneratorError.Create('E-GUID', Format('Invalid GUID "%s" for interface %s', [GuidStr, MetaService.InterfaceName]));
     end;
+  end
+  else
+  if FStrict then
+    raise EGeneratorError.Create('E-GUID', Format('No GUID given for interface %s', [MetaService.InterfaceName]));
   if Options.ServiceOptions.AddXmlDoc then
     GenerateXmlComments(Service.Comments, 'summary', MetaService.Description);
 
@@ -1081,13 +1100,13 @@ procedure TOpenApiImporter.RecreateCodeUnits;
 begin
   DestroyCodeUnits;
   FClientUnit := TCodeUnit.Create;
-  FClientUnit.Name := Options.ClientName + 'Client';
+  FClientUnit.Name := UnitNameOrDefault(Options.UnitNames.ClientUnit, Options.ClientName + 'Client');
 
   FDtoUnit := TCodeUnit.Create;
-  FDtoUnit.Name := Options.ClientName + 'Dtos';
+  FDtoUnit.Name := UnitNameOrDefault(Options.UnitNames.ModelUnit, Options.ClientName + 'Dtos');
 
   FJsonUnit := TCodeUnit.Create;
-  FJsonUnit.Name := Options.ClientName + 'Json';
+  FJsonUnit.Name := UnitNameOrDefault(Options.UnitNames.JsonUnit, Options.ClientName + 'Json');
 end;
 
 function TOpenApiImporter.RestServiceType: TCodeTypeDeclaration;

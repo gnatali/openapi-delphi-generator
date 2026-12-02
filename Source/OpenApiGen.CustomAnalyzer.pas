@@ -3,8 +3,9 @@ unit OpenApiGen.CustomAnalyzer;
 interface
 
 uses
-  Generics.Collections, SysUtils, Character, StrUtils,
+  Generics.Collections, SysUtils, Classes, Character, StrUtils,
   OpenApiGen.Logging,
+  OpenApiGen.EndpointKeys,
   OpenApiGen.Schema,
   OpenApiGen.Options,
   OpenApiGen.Metadata;
@@ -21,6 +22,9 @@ type
     FOptions: TBuilderOptions;
     FOwnsOptions: Boolean;
     FObjectTypes: TDictionary<string, IMetaType>;
+    FObjectSources: TDictionary<string, string>;
+    FStrict: Boolean;
+    function SchemaFingerprint(Schema: TObjectSchema): string;
   strict private
     FOnGetMethodName: TGetIdentifierProc;
     FOnGetTypeName: TGetIdentifierProc;
@@ -53,11 +57,19 @@ type
     function MetaTypeFromReference(RefSchema: TReferenceSchema; const DefaultTypeName: string; ListType: TListType): IMetaType; virtual;
     function MetaTypeFromObject(const Name: string; Schema: TObjectSchema): IMetaType;
 
+    /// <summary>Mode parametrage : refuse un nom de methode deja pris dans le service (E-COLLISION).</summary>
+    procedure CheckMethodCollision(Service: TMetaService; Method: TMetaMethod);
+    /// <summary>Convertit une erreur d'analyse d'un schema en erreur typee (mode parametrage).</summary>
+    procedure FailSchema(const SchemaPath, Msg: string);
+
     property Logger: ILogger read FLogger;
   public
     constructor Create(Options: TBuilderOptions; AOwnsOptions: Boolean = False); reintroduce;
     destructor Destroy; override;
 
+    /// <summary>Mode parametrage (D19, D27, D12) : un endpoint ou un schema que le generateur ne peut pas produire,
+    /// et toute collision de noms, sont des erreurs typees au lieu d'un avertissement.</summary>
+    property Strict: Boolean read FStrict write FStrict;
     property Options: TBuilderOptions read FOptions;
     property MetaClient: TMetaClient read FMetaClient;
   public
@@ -178,10 +190,12 @@ begin
   FLogger := GetLogger;
   FMetaClient := TMetaClient.Create;
   FObjectTypes := TDictionary<string, IMetaType>.Create;
+  FObjectSources := TDictionary<string, string>.Create;
 end;
 
 destructor TOpenApiCustomAnalyzer.Destroy;
 begin
+  FObjectSources.Free;
   FObjectTypes.Free;
   FMetaClient.Free;
   if FOwnsOptions then
@@ -274,6 +288,47 @@ begin
     Result := TIntegerMetaType.Create;
 end;
 
+// Empreinte de structure d'un objet : noms et classes des schemas de ses proprietes, triees
+function TOpenApiCustomAnalyzer.SchemaFingerprint(Schema: TObjectSchema): string;
+var
+  SchemaProp: TPair<string, TJsonSchema>;
+  Items: TStringList;
+begin
+  Result := '';
+  if Schema = nil then
+    Exit;
+  Items := TStringList.Create;
+  try
+    for SchemaProp in Schema.Properties do
+      Items.Add(SchemaProp.Key + ':' + SchemaProp.Value.ClassName);
+    Items.Sort;
+    Items.Delimiter := ';';
+    Items.StrictDelimiter := True;
+    Result := Items.DelimitedText;
+  finally
+    Items.Free;
+  end;
+end;
+
+procedure TOpenApiCustomAnalyzer.CheckMethodCollision(Service: TMetaService; Method: TMetaMethod);
+var
+  Other: TMetaMethod;
+begin
+  if not FStrict or Method.Ignore then
+    Exit;
+  for Other in Service.Methods do
+    if (Other <> Method) and not Other.Ignore and SameText(Other.CodeName, Method.CodeName) then
+      raise EGeneratorError.Create('E-COLLISION',
+        Format('Service "%s": method name %s is given by %s %s and by %s %s',
+          [Service.ServiceName, Method.CodeName, Other.HttpMethod, Other.UrlPath, Method.HttpMethod, Method.UrlPath]),
+        EndpointKey(Method.HttpMethod, Method.UrlPath));
+end;
+
+procedure TOpenApiCustomAnalyzer.FailSchema(const SchemaPath, Msg: string);
+begin
+  raise EGeneratorError.Create('E-ENDPOINT-NON-GENERE', Msg, '', SchemaPath);
+end;
+
 function TOpenApiCustomAnalyzer.MetaTypeFromObject(const Name: string; Schema: TObjectSchema): IMetaType;
 var
   TypeName: string;
@@ -285,12 +340,20 @@ var
 begin
   DoGetTypeName(TypeName, Name);
   if FObjectTypes.TryGetValue(TypeName, Result) then
+  begin
+    // Meme nom Delphi : en mode parametrage, deux schemas de structure differente sont une collision (D12)
+    if FStrict and (SchemaFingerprint(Schema) <> FObjectSources[TypeName]) then
+      raise EGeneratorError.Create('E-COLLISION',
+        Format('Two schemas of different structure give the same type name %s (schema "%s")', [TypeName, Name]),
+        '', 'components.schemas.' + Name);
     Exit;
-
+  end;
 
   ObjType := TObjectMetaType.Create(TypeName);
   Result := ObjType;
   FObjectTypes.Add(TypeName, Result);
+  if FStrict then
+    FObjectSources.Add(TypeName, SchemaFingerprint(Schema));
 
   if Schema = nil then
     Exit;

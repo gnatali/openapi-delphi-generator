@@ -16,7 +16,8 @@ implementation
 uses
   OpenApiGen.Logging,
   OpenApiGen.Output,
-  OpenApiGen.Engine;
+  OpenApiGen.Engine,
+  OpenApiGen.Project;
 
 function ProductVersion: string;
 var
@@ -47,19 +48,81 @@ begin
   WriteLn(Format('Files generated succesfully in folder %s.', [FullOutputFolder]));
 end;
 
+// Mode parametrage (-s) : rapport sur la sortie standard, messages sur la sortie d'erreur, codes 0/1/2
+procedure RunSettings(const SettingsFile: string; CheckOnly: Boolean);
+var
+  Logger: TConsoleLogger;
+  LoggerRef: ILogger;
+  Request: TProjectRequest;
+  Response: TProjectResult;
+  Item: TFileReport;
+begin
+  Logger := TConsoleLogger.Create;
+  LoggerRef := Logger;
+  Logger.StructuredOutput := True;
+  Request := Default(TProjectRequest);
+  Request.SettingsFile := SettingsFile;
+  if CheckOnly then
+    Request.Mode := pmCheck
+  else
+    Request.Mode := pmGenerate;
+  Request.Logger := LoggerRef;
+  Response := RunProject(Request);
+  for Item in Response.Files do
+    WriteLn(Format('%s: %s: %s', [Item.Target, Item.FileName, FileStatusText(Item.Status)]));
+  ExitCode := Response.ExitCode;
+end;
+
+// Vrai si la ligne de commande contient l'option -s / --settings (avant l'analyse complete)
+function HasSettingsArgument: Boolean;
+var
+  I, P: Integer;
+  Name: string;
+begin
+  for I := 1 to ParamCount do
+  begin
+    Name := ParamStr(I);
+    if not (Name.StartsWith('-') or Name.StartsWith('/')) then
+      Continue;
+    Name := Name.TrimLeft(['-', '/']);
+    P := Pos(':', Name);
+    if P = 0 then
+      P := Pos('=', Name);
+    if P > 0 then
+      Name := Copy(Name, 1, P - 1);
+    if SameText(Name, 's') or SameText(Name, 'settings') then
+      Exit(True);
+  end;
+  Result := False;
+end;
+
 procedure Run;
 var
   GenOptions: TGeneratorOptions;
   Options: TBuilderOptions;
   Request: TGenRequest;
   Response: TGenResult;
+  Parsed: Boolean;
 begin
-  WriteHeader;
+  // Pas d'en-tete de version en mode parametrage : la sortie est un rapport
+  if not HasSettingsArgument then
+    WriteHeader;
   GenOptions := TGeneratorOptions.Create;
   try
     Options := TBuilderOptions.Create;
     try
-      if ParseCommandLine(GenOptions, Options) then
+      Parsed := ParseCommandLine(GenOptions, Options);
+      if GenOptions.SettingsFile <> '' then
+      begin
+        // Mode parametrage : 2 pour une ligne de commande invalide (E-ARGS)
+        if Parsed then
+          RunSettings(GenOptions.SettingsFile, GenOptions.CheckOnly)
+        else
+        if not GenOptions.HelpRequested then
+          ExitCode := 2;
+      end
+      else
+      if Parsed then
       begin
         Request := Default(TGenRequest);
         Request.InputDocument := GenOptions.InputDocument;

@@ -202,6 +202,10 @@
         <DCCReference Include="OpenApiGen.Config.pas"/>
         <DCCReference Include="OpenApiGen.Output.pas"/>
         <DCCReference Include="OpenApiGen.Engine.pas"/>
+        <DCCReference Include="OpenApiGen.EndpointKeys.pas"/>
+        <DCCReference Include="OpenApiGen.Selection.pas"/>
+        <DCCReference Include="OpenApiGen.Settings.pas"/>
+        <DCCReference Include="OpenApiGen.Project.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>

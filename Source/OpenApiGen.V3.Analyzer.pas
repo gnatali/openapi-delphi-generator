@@ -10,6 +10,8 @@ uses
   OpenApiGen.V3.Document,
 
   OpenApiGen.Options,
+  OpenApiGen.Logging,
+  OpenApiGen.EndpointKeys,
   OpenApiGen.CustomAnalyzer,
   OpenApiGen.Metadata;
 
@@ -82,7 +84,19 @@ begin
     end;
 
     for Schema in Schemas do
-      MetaTypeFromSchema(Schema.Value, Schema.Key, TListType.ltAuto);
+      if Strict then
+      begin
+        try
+          MetaTypeFromSchema(Schema.Value, Schema.Key, TListType.ltAuto);
+        except
+          on E: EGeneratorError do
+            raise;
+          on E: Exception do
+            FailSchema('components.schemas.' + Schema.Key, Format('Schema "%s" cannot be read: %s', [Schema.Key, E.Message]));
+        end;
+      end
+      else
+        MetaTypeFromSchema(Schema.Value, Schema.Key, TListType.ltAuto);
   end;
   for Path in Document.Paths do
     ProcessPathItem(Path.Key, Path.Value);
@@ -192,14 +206,22 @@ begin
         raise EOpenApiAnalyzerException.CreateFmt('Response body is present in method "%s" but does not produce JSON', [Method.UrlPath]);
     Result := True;
   except
-    on E: EOpenApiAnalyzerException do
-    begin
-      Method.Ignore := True;
-      ErrorMsg := Format('Import of %s %s failed: %s', [HttpMethod, Path, E.Message]);
-      Logger.Warning(ErrorMsg);
-    end
-    else
+    on E: EGeneratorError do
       raise;
+    on E: Exception do
+    begin
+      // Mode parametrage : un endpoint coche que le generateur ne peut pas produire est une erreur (D27)
+      if Strict then
+        raise EGeneratorError.Create('E-ENDPOINT-NON-GENERE', E.Message, EndpointKey(HttpMethod, Path));
+      if E is EOpenApiAnalyzerException then
+      begin
+        Method.Ignore := True;
+        ErrorMsg := Format('Import of %s %s failed: %s', [HttpMethod, Path, E.Message]);
+        Logger.Warning(ErrorMsg);
+      end
+      else
+        raise;
+    end;
   end;
 end;
 
@@ -406,6 +428,7 @@ begin
   if MetaMethod.CodeName = '' then
     MetaMethod.Ignore := True;
   BuildMetaMethod(MetaMethod, Path, Operation, HttpMethod);
+  CheckMethodCollision(Service, MetaMethod);
 
   MetaMethod.Summary := ChooseStr(Operation.Summary, PathItem.Summary);
   MetaMethod.Remarks := ChooseStr(Operation.Description, PathItem.Description);

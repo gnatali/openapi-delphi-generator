@@ -10,6 +10,7 @@ pour les cas couverts. Il n'utilise que des specifications neutres, ecrites pour
 * `<scenario>/config.json` : configuration du generateur ; elle fixe les GUID d'interface (`InterfaceGuids`).
 * `<scenario>/expected/` : sortie de reference.
 * `Compare-Generator.ps1` : genere dans un dossier temporaire et compare (SHA-256) aux references.
+* `<scenario>/settings.json` et `Compare-Settings.ps1` (jalon M3) : le meme scenario decrit pour le mode parametrage (`-s`) ; `-s -check` doit sortir 0 (sortie identique a `expected/`). Le script verifie aussi les codes de retour 0/1/2.
 
 | Scenario | Specification | Mode | Couvre |
 | --- | --- | --- | --- |

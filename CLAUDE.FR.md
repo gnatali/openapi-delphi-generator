@@ -32,5 +32,5 @@ Générateur de code Delphi à partir de spécifications OpenAPI (`https://githu
 
 * Ne jamais réintroduire de dépendance tierce dans `Source/` (VSoft.CommandLineParser et TMS BIZ ont été retirés) : RTL uniquement.
 * Le format du source généré est figé (voir le module architecture) : après toute modification de `Source/`, régénérer des specs de référence et comparer les sorties avant de conclure.
-* Aucune entrée/sortie console (`WriteLn`/`ReadLn`) ni écriture de fichier hors de `OpenApiGen.Main`, `OpenApiGen.CommandLine` et `TConsoleLogger` : le moteur (`OpenApiGen.Engine`) rend fichiers et messages en mémoire.
+* Aucune entrée/sortie console (`WriteLn`/`ReadLn`) hors de `OpenApiGen.Main`, `OpenApiGen.CommandLine` et `TConsoleLogger`, aucune écriture de fichier hors de `OpenApiGen.Main` et `OpenApiGen.Project` : le moteur (`OpenApiGen.Engine`) rend fichiers et messages en mémoire.
 * Toute nouvelle unité va dans le `.dpr` **et** le `.dproj` ; compiler avec `msbuild`, pas avec `dcc32` seul.

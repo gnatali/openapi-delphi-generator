@@ -1,0 +1,20 @@
+{
+    "version":  1,
+    "swagger":  "../specs/petstore3.json",
+    "options":  {
+                    "ServiceOptions":  {
+                                           "InterfaceGuids":  {
+                                                                  "IService":  "{5B0F1A10-0008-4C2A-9D11-A1B2C3D4E508}"
+                                                              },
+                                           "SolvingMode":  "SingleClientFromOperationId"
+                                       },
+                    "ClientName":  "DemoStore3"
+                },
+    "targets":  [
+                    {
+                        "name":  "s3-single",
+                        "outputDir":  "expected",
+                        "endpoints":  "all"
+                    }
+                ]
+}

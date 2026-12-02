@@ -1,0 +1,22 @@
+{
+    "version":  1,
+    "swagger":  "../specs/petstore3.json",
+    "options":  {
+                    "ClientName":  "DemoStore3",
+                    "ServiceOptions":  {
+                                           "InterfaceGuids":  {
+                                                                  "IPetService":  "{5B0F1A10-0005-4C2A-9D11-A1B2C3D4E505}",
+                                                                  "IStoreService":  "{5B0F1A10-0006-4C2A-9D11-A1B2C3D4E506}",
+                                                                  "IUserService":  "{5B0F1A10-0007-4C2A-9D11-A1B2C3D4E507}"
+                                                              },
+                                           "SolvingMode":  "MultipleClientsFromFirstTagAndOperationId"
+                                       }
+                },
+    "targets":  [
+                    {
+                        "name":  "s3-multi",
+                        "outputDir":  "expected",
+                        "endpoints":  "all"
+                    }
+                ]
+}

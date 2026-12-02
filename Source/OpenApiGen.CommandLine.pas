@@ -35,6 +35,12 @@ type
     Description: string;
     Required: Boolean;
     WasSet: Boolean;
+    /// <summary>Option sans valeur (-check).</summary>
+    IsFlag: Boolean;
+    /// <summary>Nom long d'une option dont la presence dispense de celle-ci (ex.: -s dispense -i et -o).</summary>
+    RequiredUnless: string;
+    /// <summary>Noms longs des options avec lesquelles celle-ci est incompatible.</summary>
+    IncompatibleWith: TArray<string>;
     Handler: TProc<string>;
   end;
 
@@ -52,6 +58,9 @@ type
     destructor Destroy; override;
     procedure Add(const LongName, ShortName, ValueName, Description: string; Required: Boolean;
       Handler: TProc<string>);
+    procedure AddFlag(const LongName, Description: string; Handler: TProc<string>);
+    procedure SetRequiredUnless(const LongName, OtherLongName: string);
+    procedure SetIncompatible(const LongName: string; const Others: TArray<string>);
     function Parse(const Args: TArray<string>): Boolean;
     property HelpRequested: Boolean read FHelpRequested;
   end;
@@ -85,6 +94,22 @@ begin
   Definition.Required := Required;
   Definition.Handler := Handler;
   FDefinitions.Add(Definition);
+end;
+
+procedure TCommandLineParser.AddFlag(const LongName, Description: string; Handler: TProc<string>);
+begin
+  Add(LongName, '', '', Description, False, Handler);
+  FDefinitions.Last.IsFlag := True;
+end;
+
+procedure TCommandLineParser.SetRequiredUnless(const LongName, OtherLongName: string);
+begin
+  Find(LongName).RequiredUnless := OtherLongName;
+end;
+
+procedure TCommandLineParser.SetIncompatible(const LongName: string; const Others: TArray<string>);
+begin
+  Find(LongName).IncompatibleWith := Others;
 end;
 
 function TCommandLineParser.Find(const Name: string): TOptionDefinition;
@@ -140,7 +165,7 @@ end;
 function TCommandLineParser.Parse(const Args: TArray<string>): Boolean;
 var
   I: Integer;
-  Arg, Value: string;
+  Arg, Value, Other: string;
   Definition: TOptionDefinition;
   HasInlineValue: Boolean;
   Shown: string;
@@ -172,7 +197,10 @@ begin
       Continue;
     end;
 
-    // La valeur peut etre l'argument suivant: -i valeur
+    // La valeur peut etre l'argument suivant: -i valeur (sauf pour une option sans valeur)
+    if Definition.IsFlag and not HasInlineValue then
+      Value := ''
+    else
     if not HasInlineValue then
     begin
       if I < Length(Args) then
@@ -188,7 +216,7 @@ begin
     end;
 
     Shown := Arg;
-    if HasInlineValue then
+    if HasInlineValue and not Definition.IsFlag then
     begin
       // Nom de l'option tel que saisi, sans prefixe ni valeur
       Shown := Arg.TrimLeft(['-', '/']);
@@ -205,8 +233,15 @@ begin
   end;
 
   for Definition in FDefinitions do
-    if Definition.Required and not Definition.WasSet then
+  begin
+    if Definition.Required and not Definition.WasSet and
+       not ((Definition.RequiredUnless <> '') and Find(Definition.RequiredUnless).WasSet) then
       FErrors.Add(Format('Required option [%s] was not specified', [Definition.LongName]));
+    if Definition.WasSet then
+      for Other in Definition.IncompatibleWith do
+        if Find(Other).WasSet then
+          FErrors.Add(Format('E-ARGS: option [%s] cannot be used with [%s]', [Definition.LongName, Other]));
+  end;
 
   Result := FErrors.Count = 0;
   if not Result then
@@ -241,7 +276,8 @@ begin
       Text := ' -' + Definition.LongName;
       if Definition.ShortName <> '' then
         Text := Text + '|-' + Definition.ShortName;
-      Text := Text + ':<' + Definition.ValueName + '>';
+      if not Definition.IsFlag then
+        Text := Text + ':<' + Definition.ValueName + '>';
       if Definition.Required then
         Text := Text + ' (required)';
       Writeln(Text.PadRight(35), Definition.Description);
@@ -250,8 +286,10 @@ begin
     Sorted.Free;
   end;
   Writeln('');
-  Writeln('Example:');
+  Writeln('Examples:');
   Writeln('  OpenApiDelphiGen -i:swagger.json -o:out -n:MyApi -m:MultipleClientsFromFirstTagAndOperationId');
+  Writeln('  OpenApiDelphiGen -s:settings.json          (generate the targets of a settings file)');
+  Writeln('  OpenApiDelphiGen -s:settings.json -check   (compare without writing; exit code 0 identical, 1 differences, 2 error)');
 end;
 
 { Enregistrement des options du generateur }
@@ -311,8 +349,28 @@ begin
         LoadOptionsFromJson(TFile.ReadAllText(Value, TEncoding.UTF8), Options);
       end);
 
+    Parser.Add('settings', 's', 'file', 'Settings file (JSON) describing the targets to generate; replaces -i -o -n -u -m -c', False,
+      procedure(Value: string)
+      begin
+        GenOptions.SettingsFile := Value;
+      end);
+    Parser.AddFlag('check', 'With -s: compare the generated files with the files on disk, write nothing',
+      procedure(Value: string)
+      begin
+        GenOptions.CheckOnly := True;
+      end);
+    Parser.SetRequiredUnless('input', 'settings');
+    Parser.SetRequiredUnless('output', 'settings');
+    Parser.SetIncompatible('settings', ['input', 'output', 'name', 'url', 'mode', 'config']);
+
     Result := Parser.Parse(Args);
     GenOptions.HelpRequested := Parser.HelpRequested;
+    if Result and GenOptions.CheckOnly and (GenOptions.SettingsFile = '') then
+    begin
+      Writeln('Invalid command line :');
+      Writeln('Option [check] requires option [settings]');
+      Result := False;
+    end;
   finally
     Parser.Free;
   end;

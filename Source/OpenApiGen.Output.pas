@@ -36,7 +36,8 @@ begin
   try
     for I := 0 to High(CodeUnits) do
     begin
-      Result[I].FileName := TPath.ChangeExtension(CodeUnits[I].Name, '.pas');
+      // Pas de ChangeExtension : un nom d'unite a points (API.V3.Configurator.Client) perdrait sa fin
+      Result[I].FileName := CodeUnits[I].Name + '.pas';
       // Meme octets que TFile.WriteAllText (UTF-8 sans BOM) : le format est fige
       Result[I].Bytes := TEncoding.UTF8.GetBytes(Generator.GenerateCodeFromUnit(CodeUnits[I]));
     end;

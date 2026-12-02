@@ -78,15 +78,35 @@ type
     FInputDocument: string;
     FOutputFolder: string;
     FHelpRequested: Boolean;
+    FSettingsFile: string;
+    FCheckOnly: Boolean;
   public
+    /// <summary>Mode parametrage (-s) : fichier de parametrage ; vide = mode historique (-i -o ...).</summary>
+    property SettingsFile: string read FSettingsFile write FSettingsFile;
+    /// <summary>Mode parametrage : comparer sans ecrire (-check).</summary>
+    property CheckOnly: Boolean read FCheckOnly write FCheckOnly;
     property InputDocument: string read FInputDocument write FInputDocument;
     property OutputFolder: string read FOutputFolder write FOutputFolder;
     /// <summary>Vrai lorsque l'aide a ete demandee sur la ligne de commande.</summary>
     property HelpRequested: Boolean read FHelpRequested write FHelpRequested;
   end;
 
+  /// <summary>Noms des trois unites generees, dissocies de ClientName (vide = nom par defaut :
+  /// ClientName + 'Client', 'Dtos', 'Json'). Les noms a points sont acceptes.</summary>
+  TUnitNameOptions = class
+  private
+    FClientUnit: string;
+    FModelUnit: string;
+    FJsonUnit: string;
+  public
+    property ClientUnit: string read FClientUnit write FClientUnit;
+    property ModelUnit: string read FModelUnit write FModelUnit;
+    property JsonUnit: string read FJsonUnit write FJsonUnit;
+  end;
+
   TBuilderOptions = class
   private
+    FUnitNames: TUnitNameOptions;
     FClientName: string;
     FDocumentUrl: string;
     FDtoOptions: TDtoOptions;
@@ -100,6 +120,7 @@ type
     constructor Create;
     destructor Destroy; override;
     property ClientName: string read FClientName write FClientName;
+    property UnitNames: TUnitNameOptions read FUnitNames;
     property DocumentUrl: string read FDocumentUrl write FDocumentUrl;
     property DtoOptions: TDtoOptions read FDtoOptions;
     property ServiceOptions: TServiceOptions read FServiceOptions;
@@ -201,11 +222,13 @@ begin
   inherited Create;
   FDtoOptions := TDtoOptions.Create;
   FServiceOptions := TServiceOptions.Create;
+  FUnitNames := TUnitNameOptions.Create;
   FClientName := 'Api';
 end;
 
 destructor TBuilderOptions.Destroy;
 begin
+  FUnitNames.Free;
   FDtoOptions.Free;
   FServiceOptions.Free;
   inherited;
