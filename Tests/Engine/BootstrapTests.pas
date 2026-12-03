@@ -191,6 +191,32 @@ begin
   end;
 end;
 
+// Difference situee uniquement dans un objet imbrique : le premier niveau est identique, la reponse doit quand meme etre routee
+procedure TestNestedDifference;
+const
+  Merged =
+    '{''openapi'':''3.0.3'',''info'':{''title'':''m'',''version'':''1''},''paths'':{' +
+    '''/api/v3/a'':{''get'':{''operationId'':''a'',''responses'':{''200'':{''description'':''ok'',''content'':{''application/json'':{''schema'':{''$ref'':''#/components/schemas/Box''}}}}}}}},' +
+    '''components'':{''schemas'':{''Box'':{''type'':''object'',''properties'':{''x'':{''type'':''integer''},' +
+    '''inner'':{''type'':''object'',''properties'':{''a'':{''type'':''integer''}}}}}}}}';
+  Edited =
+    '{''openapi'':''3.0.3'',''info'':{''title'':''e'',''version'':''1''},''paths'':{' +
+    '''/a'':{''get'':{''operationId'':''a'',''responses'':{''200'':{''description'':''ok'',''content'':{''application/json'':{''schema'':{''$ref'':''#/components/schemas/Box''}}}}}}}},' +
+    '''components'':{''schemas'':{''Box'':{''type'':''object'',''properties'':{''x'':{''type'':''integer''},' +
+    '''inner'':{''type'':''object'',''properties'':{''a'':{''type'':''integer''},''b'':{''type'':''string''}}}}}}}}';
+var
+  P: TBootstrapProposal;
+  Code: string;
+begin
+  P := Compute(Merged, Edited, ['GET /api/v3/a'], Code);
+  try
+    Check((P <> nil) and (EndpointOf(P, 'GET /api/v3/a').ResponseSchema = 'Box') and (Length(P.SchemaReplacements) = 1),
+      'difference imbriquee seule : reponse routee vers le fragment');
+  finally
+    P.Free;
+  end;
+end;
+
 // Projet temporaire : fusionne, edite, parametrage ; l'amorcage est applique puis la generation verifiee
 procedure TestApplyAndGenerate;
 var
@@ -332,6 +358,7 @@ begin
   TestProposal;
   TestAmbiguous;
   TestReplacementsProposed;
+  TestNestedDifference;
   TestApplyAndGenerate;
   TestTargetErrors;
 end;

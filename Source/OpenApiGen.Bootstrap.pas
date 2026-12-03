@@ -128,6 +128,10 @@ type
     function BodySchema(Operation: TJSONObject): TJSONValue;
     function FirstTag(Operation: TJSONObject): string;
     function OperationId(Operation: TJSONObject): string;
+    function SimpleType(Root: TJSONObject; Node: TJSONValue): string;
+    procedure CollectPaths(Root: TJSONObject; Node: TJSONValue; const Prefix: string; Depth: Integer;
+      Paths: TDictionary<string, string>; Stack: TList<string>);
+    function DeepDiffers(MergedSchema, EditedSchema: TJSONValue): Boolean;
     procedure PairSchemas(MergedSchema, EditedSchema: TJSONValue);
     procedure AddSchemaName(const MergedName, EditedName: string);
     procedure CopyToFragment(const Name: string);
@@ -338,6 +342,125 @@ end;
 function TBuilder.OperationId(Operation: TJSONObject): string;
 begin
   Result := StrOf(Operation, 'operationId');
+end;
+
+// Type simple d'un schema ('' si le schema n'en declare pas : il vaut alors pour n'importe quel type)
+function TBuilder.SimpleType(Root: TJSONObject; Node: TJSONValue): string;
+var
+  S: TJSONObject;
+  Key: string;
+  Branches: TJSONValue;
+  I: Integer;
+begin
+  Result := '';
+  S := Resolve(Root, Node);
+  if S = nil then
+    Exit;
+  Result := StrOf(S, 'type');
+  if Result <> '' then
+    Exit;
+  if S.GetValue('properties') is TJSONObject then
+    Exit('object');
+  if S.GetValue('items') <> nil then
+    Exit('array');
+  for Key in ['anyOf', 'oneOf', 'allOf'] do
+  begin
+    Branches := S.GetValue(Key);
+    if Branches is TJSONArray then
+      for I := 0 to TJSONArray(Branches).Count - 1 do
+      begin
+        Result := SimpleType(Root, TJSONArray(Branches).Items[I]);
+        if (Result <> '') and (Result <> 'null') then
+          Exit;
+      end;
+  end;
+  Result := '';
+end;
+
+// Liste a plat des chemins de proprietes (tableaux marques []), $ref et compositions suivis dans toutes leurs
+// branches, profondeur 40 (releve M1) ; additionalProperties n'est pas compte
+procedure TBuilder.CollectPaths(Root: TJSONObject; Node: TJSONValue; const Prefix: string; Depth: Integer;
+  Paths: TDictionary<string, string>; Stack: TList<string>);
+var
+  RefN, Key, Path, Kind: string;
+  S: TJSONObject;
+  Props, Branches: TJSONValue;
+  I: Integer;
+begin
+  if Depth > 40 then
+    Exit;
+  RefN := SchemaRefName(Node);
+  if RefN <> '' then
+  begin
+    if Stack.Contains(RefN) then
+      Exit;
+    Stack.Add(RefN);
+  end;
+  try
+    S := Resolve(Root, Node);
+    if S = nil then
+      Exit;
+    for Key in ['allOf', 'anyOf', 'oneOf'] do
+    begin
+      Branches := S.GetValue(Key);
+      if Branches is TJSONArray then
+        for I := 0 to TJSONArray(Branches).Count - 1 do
+          CollectPaths(Root, TJSONArray(Branches).Items[I], Prefix, Depth + 1, Paths, Stack);
+    end;
+    Props := S.GetValue('properties');
+    if Props is TJSONObject then
+      for I := 0 to TJSONObject(Props).Count - 1 do
+      begin
+        Path := Prefix;
+        if Path <> '' then
+          Path := Path + '.';
+        Path := Path + TJSONObject(Props).Pairs[I].JsonString.Value;
+        Kind := SimpleType(Root, TJSONObject(Props).Pairs[I].JsonValue);
+        if (not Paths.ContainsKey(Path)) or (Paths[Path] = '') then
+          Paths.AddOrSetValue(Path, Kind);
+        CollectPaths(Root, TJSONObject(Props).Pairs[I].JsonValue, Path, Depth + 1, Paths, Stack);
+      end;
+    if S.GetValue('items') is TJSONObject then
+    begin
+      Path := Prefix + '[]';
+      Kind := SimpleType(Root, S.GetValue('items'));
+      if (not Paths.ContainsKey(Path)) or (Paths[Path] = '') then
+        Paths.AddOrSetValue(Path, Kind);
+      CollectPaths(Root, S.GetValue('items'), Path, Depth + 1, Paths, Stack);
+    end;
+  finally
+    if RefN <> '' then
+      Stack.Remove(RefN);
+  end;
+end;
+
+// Les deux reponses ont-elles des chemins de proprietes differents, ou un type simple different des deux cotes ?
+function TBuilder.DeepDiffers(MergedSchema, EditedSchema: TJSONValue): Boolean;
+var
+  A, B: TDictionary<string, string>;
+  Stack: TList<string>;
+  Pair: TPair<string, string>;
+  Other: string;
+begin
+  A := TDictionary<string, string>.Create;
+  B := TDictionary<string, string>.Create;
+  Stack := TList<string>.Create;
+  try
+    CollectPaths(FMerged, MergedSchema, '', 0, A, Stack);
+    Stack.Clear;
+    CollectPaths(FEdited, EditedSchema, '', 0, B, Stack);
+    Result := A.Count <> B.Count;
+    if not Result then
+      for Pair in A do
+        if not B.TryGetValue(Pair.Key, Other) then
+          Exit(True)
+        else if (Pair.Value <> '') and (Other <> '') and (Pair.Value <> Other) then
+          Exit(True);
+  finally
+    Stack.Free;
+    B.Free;
+    A.Free;
+  end;
 end;
 
 procedure TBuilder.AddSchemaName(const MergedName, EditedName: string);
@@ -584,7 +707,7 @@ begin
   EditedSchema := ResponseSchemaOf(FEdited, EditedOp);
   if EditedSchema <> nil then
   begin
-    if (MergedSchema = nil) or (SchemaStructure(FMerged, MergedSchema) <> SchemaStructure(FEdited, EditedSchema)) then
+    if (MergedSchema = nil) or DeepDiffers(MergedSchema, EditedSchema) then
       RouteResponse(Endpoint, EditedSchema, Base)
     else
       PairSchemas(MergedSchema, EditedSchema);
@@ -607,7 +730,7 @@ begin
   begin
     Name := FProposal.Fragment.Pairs[I].JsonString.Value;
     if MergedSchemas.GetValue(Name) is TJSONObject then
-      if SchemaStructure(FMerged, MergedSchemas.GetValue(Name)) <> SchemaStructure(FEdited, FProposal.Fragment.Pairs[I].JsonValue) then
+      if DeepDiffers(MergedSchemas.GetValue(Name), FProposal.Fragment.Pairs[I].JsonValue) then
         FReplacements.Add(Name);
   end;
 end;
