@@ -57,6 +57,7 @@ uses
   System.Classes, System.IOUtils, System.Generics.Collections,
   OpenApiGen.Options,
   OpenApiGen.Output,
+  OpenApiGen.Responses,
   OpenApiGen.Settings;
 
 function FileStatusText(Status: TFileStatus): string;
@@ -125,6 +126,35 @@ begin
   Logger.Log(Msg);
 end;
 
+// M6a : lit les fragments de reponses d'une cible (chemins relatifs au fichier de parametrage)
+function ReadAdaptation(Settings: TSettings; Target: TTargetSettings): TAdaptation;
+var
+  I: Integer;
+  FullName: string;
+begin
+  Result := Default(TAdaptation);
+  SetLength(Result.Fragments, Length(Target.ResponseFragments));
+  for I := 0 to High(Target.ResponseFragments) do
+  begin
+    FullName := Settings.ResolvePath(Target.ResponseFragments[I]);
+    if not TFile.Exists(FullName) then
+      raise EGeneratorError.Create('E-FRAGMENT-MANQUANT',
+        Format('The response fragment "%s" of target "%s" does not exist', [FullName, Target.Name]), '',
+        Format('responseFragments[%d]', [I]));
+    Result.Fragments[I].Name := TPath.GetFileName(FullName);
+    try
+      Result.Fragments[I].Content := TFile.ReadAllText(FullName, TEncoding.UTF8);
+    except
+      on E: Exception do
+        raise EGeneratorError.Create('E-PARAM-ILLISIBLE',
+          Format('Cannot read the response fragment "%s": %s', [FullName, E.Message]), '',
+          Format('responseFragments[%d]', [I]));
+    end;
+  end;
+  Result.Responses := Target.Responses;
+  Result.SchemaReplacements := Target.SchemaReplacements;
+end;
+
 function RunProject(const Request: TProjectRequest): TProjectResult;
 var
   Collector: TCollectingLogger;
@@ -170,6 +200,7 @@ begin
           GenRequest.Selection.All := Target.SelectAll;
           GenRequest.Selection.Keys := Target.Keys;
           GenRequest.Selection.TargetName := Target.Name;
+          GenRequest.Adaptation := ReadAdaptation(Settings, Target);
           GenResult := OpenApiGen.Engine.Run(GenRequest);
         finally
           Options.Free;

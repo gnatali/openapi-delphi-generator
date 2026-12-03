@@ -200,6 +200,7 @@
         <DCCReference Include="OpenApiGen.CodeDom.pas"/>
         <DCCReference Include="OpenApiGen.DelphiWriter.pas"/>
         <DCCReference Include="OpenApiGen.TypeOrder.pas"/>
+        <DCCReference Include="OpenApiGen.Responses.pas"/>
         <DCCReference Include="OpenApiGen.Config.pas"/>
         <DCCReference Include="OpenApiGen.Output.pas"/>
         <DCCReference Include="OpenApiGen.Engine.pas"/>

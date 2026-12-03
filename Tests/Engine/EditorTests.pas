@@ -187,8 +187,9 @@ begin
     Check(Code = 'E-PARAM-ILLISIBLE', 'racine non objet : E-PARAM-ILLISIBLE');
 
     // la verification complete est celle de -s
-    // (response et urlSplit ne sont pas encore connus du format v1 : E-CLE-INCONNUE, mais l'editeur les garde)
-    Check((not Editor.Validate(TPath.GetTempPath, Msg)) and (Msg.Code = 'E-CLE-INCONNUE'),
+    // (urlSplit n'est pas encore connu du format v1 et response porte ici un schema qui n'est pas un nom :
+    // l'editeur les garde, -s les refuse)
+    Check((not Editor.Validate(TPath.GetTempPath, Msg)) and ((Msg.Code = 'E-CLE-INCONNUE') or (Msg.Code = 'E-PARAM-ILLISIBLE')),
       'cle d''un jalon futur : refusee par la verification complete');
     Editor.LoadFromText(J('{ ''version'': 1, ''swagger'': ''s.json'', ''targets'': [ { ''name'': ''A'', ''outputDir'': ''o'', ' +
       '''endpoints'': [ { ''key'': ''GET /a'' } ] } ] }'));

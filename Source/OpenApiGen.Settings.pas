@@ -9,14 +9,16 @@ unit OpenApiGen.Settings;
     "targets": [ { "name": "V3", "outputDir": "out",
                    "units": { "client": "A.Client", "model": "A.Modele", "json": "A.Json" },
                    "interfaceGuids": { "IStoreService": "{GUID}" },
-                   "endpoints": "all" | [ { "key": "GET /pets/{id}" } ] } ] }
+                   "responseFragments": [ "fragment.json" ], "schemaReplacements": [ "Name" ],
+                   "endpoints": "all" | [ { "key": "GET /pets/{id}",
+                                              "response": { "schema": "Name", "mode": "replace|enrich" } } ] } ] }
   Les chemins sont relatifs au dossier du fichier de parametrage. *)
 
 interface
 
 uses
   System.SysUtils, System.Generics.Collections,
-  OpenApiGen.Options;
+  OpenApiGen.Options, OpenApiGen.Responses;
 
 const
   SettingsVersion = 1;
@@ -43,6 +45,11 @@ type
     UsesJson: TArray<string>;
     /// <summary>Cles d'endpoint normalisees (D13), dans l'ordre du fichier.</summary>
     Keys: TArray<string>;
+    /// <summary>Fragments de reponses (chemins relatifs au fichier de parametrage), schemas du document
+    /// remplaces pour toute la cible, adaptations de reponse par endpoint (M6a).</summary>
+    ResponseFragments: TArray<string>;
+    SchemaReplacements: TArray<string>;
+    Responses: TArray<TResponseAdaptation>;
     constructor Create;
     destructor Destroy; override;
     property InterfaceGuids: TStringMapping read FInterfaceGuids;
@@ -232,6 +239,24 @@ begin
   end;
 end;
 
+procedure ReadResponse(Value: TJSONValue; const Path: string; out Adaptation: TResponseAdaptation);
+var
+  Obj: TJSONObject;
+  Mode: string;
+begin
+  Adaptation := Default(TResponseAdaptation);
+  Obj := AsObject(Value, Path);
+  CheckKeys(Obj, Path, ['schema', 'mode']);
+  Adaptation.Schema := GetString(Obj, Path, 'schema', True);
+  Mode := GetString(Obj, Path, 'mode', False);
+  if (Mode = '') or (Mode = 'replace') then
+    Adaptation.Mode := rmReplace
+  else if Mode = 'enrich' then
+    Adaptation.Mode := rmEnrich
+  else
+    Fail('E-CLE-INCONNUE', Format('Unknown mode "%s" (expected "replace" or "enrich")', [Mode]), Join(Path, 'mode'));
+end;
+
 procedure ReadEndpoints(Target: TTargetSettings; Value: TJSONValue; const Path: string);
 var
   Arr: TJSONArray;
@@ -239,9 +264,11 @@ var
   ItemPath, Key, Normalized: string;
   Entry: TJSONObject;
   Keys: TList<string>;
+  Adaptations: TList<TResponseAdaptation>;
   Seen: TDictionary<string, string>;
   Logical: TDictionary<string, string>;
   Other: string;
+  Adaptation: TResponseAdaptation;
 begin
   Target.SelectAll := False;
   if Value = nil then
@@ -258,6 +285,7 @@ begin
 
   Arr := TJSONArray(Value);
   Keys := TList<string>.Create;
+  Adaptations := TList<TResponseAdaptation>.Create;
   Seen := TDictionary<string, string>.Create;
   Logical := TDictionary<string, string>.Create;
   try
@@ -265,7 +293,7 @@ begin
     begin
       ItemPath := Format('%s[%d]', [Path, I]);
       Entry := AsObject(Arr.Items[I], ItemPath);
-      CheckKeys(Entry, ItemPath, ['key']);
+      CheckKeys(Entry, ItemPath, ['key', 'response']);
       Key := GetString(Entry, ItemPath, 'key', True);
       if not TryNormalizeKey(Key, Normalized) then
         Fail('E-PARAM-ILLISIBLE', Format('"%s": "%s" is not of the form "METHOD /path"', [Join(ItemPath, 'key'), Key]), Join(ItemPath, 'key'));
@@ -279,9 +307,17 @@ begin
       Seen.Add(Normalized, '');
       Logical.Add(LogicalKey(Normalized), Normalized);
       Keys.Add(Normalized);
+      if Entry.GetValue('response') <> nil then
+      begin
+        ReadResponse(Entry.GetValue('response'), Join(ItemPath, 'response'), Adaptation);
+        Adaptation.Key := Normalized;
+        Adaptations.Add(Adaptation);
+      end;
     end;
     Target.Keys := Keys.ToArray;
+    Target.Responses := Adaptations.ToArray;
   finally
+    Adaptations.Free;
     Logical.Free;
     Seen.Free;
     Keys.Free;
@@ -294,7 +330,7 @@ var
   I: Integer;
   GuidPath: string;
 begin
-  CheckKeys(Obj, Path, ['name', 'outputDir', 'units', 'output', 'uses', 'interfaceGuids', 'endpoints']);
+  CheckKeys(Obj, Path, ['name', 'outputDir', 'units', 'output', 'uses', 'interfaceGuids', 'responseFragments', 'schemaReplacements', 'endpoints']);
   Target.Name := GetString(Obj, Path, 'name', True);
   Target.OutputDir := GetString(Obj, Path, 'outputDir', True);
 
@@ -346,7 +382,15 @@ begin
     end;
   end;
 
+  Target.ResponseFragments := GetStringList(Obj, Path, 'responseFragments');
+  Target.SchemaReplacements := GetStringList(Obj, Path, 'schemaReplacements');
+
   ReadEndpoints(Target, Obj.GetValue('endpoints'), Join(Path, 'endpoints'));
+
+  if (Length(Target.ResponseFragments) = 0) and
+    ((Length(Target.SchemaReplacements) > 0) or (Length(Target.Responses) > 0)) then
+    Fail('E-PARAM-ILLISIBLE', '"response" and "schemaReplacements" need "responseFragments" in the same target',
+      Join(Path, 'responseFragments'));
 end;
 
 procedure CheckOverlaps(Settings: TSettings);

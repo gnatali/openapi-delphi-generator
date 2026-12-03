@@ -21,6 +21,7 @@ uses
   OpenApiGen.Options,
   OpenApiGen.Logging,
   OpenApiGen.Output,
+  OpenApiGen.Responses,
   OpenApiGen.Selection;
 
 type
@@ -59,6 +60,8 @@ type
     /// <summary>Recoit aussi chaque message au fil de l'eau (optionnel). Le resultat les contient toujours.</summary>
     Logger: ILogger;
     Selection: TGenSelection;
+    /// <summary>Mode parametrage : fragments de reponses et adaptations (M6a), appliques avant la selection.</summary>
+    Adaptation: TAdaptation;
   end;
 
   TGenResult = record
@@ -275,6 +278,8 @@ begin
     try
       try
         Version := GetOpenApiVersion(Root, Coded);
+        if Coded then
+          ApplyAdaptation(Root, Request.Adaptation);
         if Coded then
           ApplySelection(Root, Request.Selection, Reach);
         case Version of

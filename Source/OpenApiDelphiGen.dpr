@@ -24,6 +24,7 @@ uses
   OpenApiGen.CodeDom in 'OpenApiGen.CodeDom.pas',
   OpenApiGen.DelphiWriter in 'OpenApiGen.DelphiWriter.pas',
   OpenApiGen.TypeOrder in 'OpenApiGen.TypeOrder.pas',
+  OpenApiGen.Responses in 'OpenApiGen.Responses.pas',
   OpenApiGen.Config in 'OpenApiGen.Config.pas',
   OpenApiGen.V3.Analyzer in 'OpenApiGen.V3.Analyzer.pas',
   OpenApiGen.Output in 'OpenApiGen.Output.pas',
