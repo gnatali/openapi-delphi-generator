@@ -4,6 +4,8 @@ paths:
   - "Source/*.dpr"
   - "Tests/**"
   - "Samples/**"
+  - "Gui/*.dpr"
+  - "Gui/*.dproj"
   - "*.groupproj"
 ---
 
@@ -23,6 +25,17 @@ msbuild Source\OpenApiDelphiGen.dproj /t:Build /p:Config=Release /p:Platform=Win
 * Toute nouvelle unité doit être ajoutée au `.dpr` **et** au `.dproj` (`DCCReference`).
 * La configuration `Debug` active `ReportMemoryLeaksOnShutdown` : y lancer quelques générations pour détecter les fuites.
 
+## Interface VCL et groupe de projets
+
+```shell
+msbuild Gui\OpenApiDelphiGenGui.dproj /t:Build /p:Config=Release /p:Platform=Win32
+msbuild OpenApiDelphiGen.groupproj /t:Build /p:Config=Release /p:Platform=Win32
+```
+
+* Sortie : `Gui\Win32\Release\OpenApiDelphiGenGui.exe`. Le `.groupproj` construit le générateur, l'interface, `Tests/Engine` et le projet DUnit.
+* Toute nouvelle unité de l'interface va dans `Gui\OpenApiDelphiGenGui.dpr` **et** `.dproj` ; une unité de `Source/` utilisée par l'interface s'ajoute aussi aux `.dpr` de `Tests/Engine` si les tests s'en servent.
+* En `Debug` l'interface active `ReportMemoryLeaksOnShutdown`. Vérification sans clavier : lancer l'exe avec un paramétrage en argument, lire le titre de la fenêtre et fermer avec `CloseMainWindow` (un processus qui reste vivant = fuite signalée).
+
 ## Tests DUnit (`Tests/OpenApiDelphiGenTests`)
 
 * Ils exécutent le client PetStore déjà généré contre l'API publique `petstore.swagger.io` : connexion Internet requise.
@@ -37,7 +50,7 @@ Tests\Win32\Debug\OpenApiDelphiGenTests.exe
 
 ## Tests du moteur (`Tests/Engine`)
 
-Projet console sans framework (compile les unités de `Source/`), à lancer depuis la racine du dépôt : deux appels successifs identiques, sortie identique aux références `Tests/Ref`, lecteur injecté, erreurs converties en messages, avertissement 3.1 relayé au logger injecté. `SettingsTests.pas` couvre le mode paramétrage : clés d'endpoint, sélection et élagage (Swagger 2.0 et 3.0), erreurs du paramétrage avec codes et chemins, mode strict (endpoint ou schéma illisible, collisions, GUID), noms d'unités à points, génération et `-check` sur un dossier temporaire. En `Debug` il active `ReportMemoryLeaksOnShutdown` (contrôle des fuites).
+Projet console sans framework (compile les unités de `Source/`), à lancer depuis la racine du dépôt : deux appels successifs identiques, sortie identique aux références `Tests/Ref`, lecteur injecté, erreurs converties en messages, avertissement 3.1 relayé au logger injecté. `SettingsTests.pas` couvre le mode paramétrage : clés d'endpoint, sélection et élagage (Swagger 2.0 et 3.0), erreurs du paramétrage avec codes et chemins, mode strict (endpoint ou schéma illisible, collisions, GUID), noms d'unités à points, génération et `-check` sur un dossier temporaire. `EditorTests.pas` couvre l'éditeur de paramétrage (aller-retour des six `settings.json` de `Tests/Ref`, sous-objets inconnus conservés, édition de `endpoints` seulement, version plus récente refusée, texte lisible) et `SessionTests.pas` la logique de l'interface (cocher, absents, un endpoint par cible, enregistrer, générer puis vérifier). En `Debug` il active `ReportMemoryLeaksOnShutdown` (contrôle des fuites).
 
 ```shell
 msbuild Tests\Engine\EngineTests.dproj /t:Build /p:Config=Debug /p:Platform=Win32

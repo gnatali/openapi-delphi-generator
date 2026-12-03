@@ -1,0 +1,72 @@
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+    <PropertyGroup>
+        <ProjectGuid>{4C94ED27-0A12-45F3-A9F8-A6D2512BF7D3}</ProjectGuid>
+    </PropertyGroup>
+    <ItemGroup>
+        <Projects Include="Source\OpenApiDelphiGen.dproj">
+            <Dependencies/>
+        </Projects>
+        <Projects Include="Gui\OpenApiDelphiGenGui.dproj">
+            <Dependencies/>
+        </Projects>
+        <Projects Include="Tests\Engine\EngineTests.dproj">
+            <Dependencies/>
+        </Projects>
+        <Projects Include="Tests\OpenApiDelphiGenTests.dproj">
+            <Dependencies/>
+        </Projects>
+    </ItemGroup>
+    <ProjectExtensions>
+        <Borland.Personality>Default.Personality.12</Borland.Personality>
+        <Borland.ProjectType/>
+        <BorlandProject>
+            <Default.Personality/>
+        </BorlandProject>
+    </ProjectExtensions>
+    <Target Name="OpenApiDelphiGen">
+        <MSBuild Projects="Source\OpenApiDelphiGen.dproj"/>
+    </Target>
+    <Target Name="OpenApiDelphiGen:Clean">
+        <MSBuild Projects="Source\OpenApiDelphiGen.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="OpenApiDelphiGen:Make">
+        <MSBuild Projects="Source\OpenApiDelphiGen.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="OpenApiDelphiGenGui">
+        <MSBuild Projects="Gui\OpenApiDelphiGenGui.dproj"/>
+    </Target>
+    <Target Name="OpenApiDelphiGenGui:Clean">
+        <MSBuild Projects="Gui\OpenApiDelphiGenGui.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="OpenApiDelphiGenGui:Make">
+        <MSBuild Projects="Gui\OpenApiDelphiGenGui.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="EngineTests">
+        <MSBuild Projects="Tests\Engine\EngineTests.dproj"/>
+    </Target>
+    <Target Name="EngineTests:Clean">
+        <MSBuild Projects="Tests\Engine\EngineTests.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="EngineTests:Make">
+        <MSBuild Projects="Tests\Engine\EngineTests.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="OpenApiDelphiGenTests">
+        <MSBuild Projects="Tests\OpenApiDelphiGenTests.dproj"/>
+    </Target>
+    <Target Name="OpenApiDelphiGenTests:Clean">
+        <MSBuild Projects="Tests\OpenApiDelphiGenTests.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="OpenApiDelphiGenTests:Make">
+        <MSBuild Projects="Tests\OpenApiDelphiGenTests.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="Build">
+        <CallTarget Targets="OpenApiDelphiGen;OpenApiDelphiGenGui;EngineTests;OpenApiDelphiGenTests"/>
+    </Target>
+    <Target Name="Clean">
+        <CallTarget Targets="OpenApiDelphiGen:Clean;OpenApiDelphiGenGui:Clean;EngineTests:Clean;OpenApiDelphiGenTests:Clean"/>
+    </Target>
+    <Target Name="Make">
+        <CallTarget Targets="OpenApiDelphiGen:Make;OpenApiDelphiGenGui:Make;EngineTests:Make;OpenApiDelphiGenTests:Make"/>
+    </Target>
+    <Import Project="$(BDS)\Bin\CodeGear.Group.Targets" Condition="Exists('$(BDS)\Bin\CodeGear.Group.Targets')"/>
+</Project>

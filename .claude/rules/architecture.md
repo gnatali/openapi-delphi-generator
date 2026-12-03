@@ -2,6 +2,7 @@
 paths:
   - "Source/**"
   - "Dist/**"
+  - "Gui/**"
 ---
 
 # Architecture et génération
@@ -9,6 +10,7 @@ paths:
 ## Organisation du dépôt
 
 * `Source/` : le générateur (`OpenApiDelphiGen.dpr/.dproj`, console Win32). **RTL Delphi uniquement** : aucune dépendance tierce (VSoft.CommandLineParser et TMS BIZ ont été retirés, ne pas les réintroduire).
+* `Gui/` : l'interface VCL `OpenApiDelphiGenGui` (voir plus bas), qui référence les unités de `Source/` (`..\Source\OpenApiGen.*.pas`). `OpenApiDelphiGen.groupproj` (racine) réunit le générateur, l'interface et les projets de test.
 * `Dist/` : unités d'exécution que le code généré utilise (`OpenApiRest`, `OpenApiJson`, `OpenApiHttp`, `OpenApiUtils`, `OpenApiIndy`, `OpenApiSparkle`, `OpenApiFpc`). Elles sont livrées avec le client, pas avec le générateur.
 * `Tests/` : projet DUnit et clients PetStore générés (`PetStore`, `PetStore3`). `Samples/` : exemples de configuration et de lancement.
 
@@ -24,6 +26,7 @@ Le moteur n'a aucune sortie console ni écriture de fichier : `Run(TGenRequest):
 | `Engine`, `Output` | Moteur sans console (`Run`, `ListEndpointsOf`, lecteur et journal injectables) ; rendu en mémoire des unités de code (`RenderFiles`, UTF-8 sans BOM, fichier = nom d'unité + `.pas`). |
 | `EndpointKeys`, `Selection` | Clé d'endpoint `METHODE chemin` et clé logique (sans `/api/vN`, `{x}` → `{}`) ; sélection des opérations et élagage des schémas inatteignables, sur le JSON avant l'analyse. |
 | `Settings`, `Project` | Fichier de paramétrage (`-s`, JSON strict à chemins d'erreur) ; génération par cible et `-check` octet à octet (codes 0/1/2). |
+| `SettingsEditor` | Édition du paramétrage sans le réécrire (interface, D35) : ne change que `targets[i].endpoints`, le reste est écrit tel quel ; refuse une `version` plus récente (`E-VERSION`). Sans VCL. |
 | `Schema` | Modèle JSON Schema (`TJsonSchema` et dérivés) et lecture depuis `System.JSON`. |
 | `V2.Document`, `V3.Document` | Modèles Swagger 2.0 / OpenAPI 3.0 et lecteurs. |
 | `CustomAnalyzer`, `V2.Analyzer`, `V3.Analyzer` | Schémas, chemins et opérations → métadonnées ; nommage, exclusions, résolution des services. |
@@ -40,6 +43,13 @@ Le moteur n'a aucune sortie console ni écriture de fichier : `Run(TGenRequest):
 * Le moteur reçoit `Selection.Enabled` : opérations non cochées retirées, schémas inatteignables élagués (jamais lus), puis analyse **stricte** (`Strict` sur les analyseurs et le constructeur) : un endpoint ou schéma atteignable que le générateur ne sait pas produire est `E-ENDPOINT-NON-GENERE`, une collision de noms de méthode ou de DTO de structure différente `E-COLLISION`, un GUID d'interface absent ou invalide `E-GUID`. Hors mode strict, avertissement et endpoint ignoré comme avant.
 * Les erreurs typées sont des `EGeneratorError` (code, clé d'endpoint, chemin JSON). Codes déjà émis : `E-PARAM-ILLISIBLE`, `E-VERSION`, `E-CLE-INCONNUE`, `E-SWAGGER-ILLISIBLE`, `E-ENDPOINT-DISPARU`, `E-ENDPOINT-DOUBLON`, `E-VERSION-MELANGEE`, `E-COLLISION`, `E-ENDPOINT-NON-GENERE`, `E-GUID`, `E-ECRITURE`, `W-3.1`, plus `E-GENERATION` (toute autre erreur, hors catalogue du brief). Les codes des fonctions à venir (réponses, amorçage, découpage d'URL…) viennent avec leur jalon.
 * `-check` : fichier absent = écart, fichiers en trop ignorés, écart limité aux fins de ligne signalé à part ; ne réécrit jamais ; la génération ne réécrit pas un fichier identique.
+
+## Interface VCL (`Gui/`, jalon M4)
+
+* `OpenApiDelphiGenGui [paramétrage.json]` (Win32, VCL). Fiche construite en code (aucun `.dfm`), textes en anglais comme les messages du générateur. Fonctions de la première version (D35) : ouvrir un paramétrage et son swagger, cocher les endpoints par cible (filtre, un endpoint appartient à une seule cible), signaler en rouge les clés cochées mais absentes du swagger, enregistrer, vérifier (`-check`), générer, onglet JSON (texte brut validé à l'application).
+* `OpenApiGui.Session` porte toute la logique (sans VCL, testée dans `Tests/Engine/SessionTests.pas`) ; `OpenApiGui.MainForm` n'affiche que cet état. La vérification et la génération portent sur le fichier **enregistré** (la fiche propose d'enregistrer d'abord).
+* Garanties d'édition : « charger puis enregistrer sans changement ne change aucune clé » ; une entrée d'endpoint qui reste cochée garde ses sous-objets inconnus (`response`, `urlSplit`... des jalons suivants) ; décocher une entrée qui en porte demande confirmation ; sans le swagger, une cible `"all"` n'est pas modifiable. Le texte enregistré est du JSON indenté de deux espaces, UTF-8 sans BOM, CRLF, sans échapper `/` ni les accents (écrit par `SettingsEditor`, pas par `System.JSON`).
+* Les formulaires par section (options, unités, GUID…) viennent après M8 ; l'onglet JSON les remplace d'ici là.
 
 ## Sortie générée
 

@@ -30,7 +30,11 @@ uses
   OpenApiGen.Settings in '..\..\Source\OpenApiGen.Settings.pas',
   OpenApiGen.Project in '..\..\Source\OpenApiGen.Project.pas',
   TestSupport in 'TestSupport.pas',
-  SettingsTests in 'SettingsTests.pas';
+  OpenApiGen.SettingsEditor in '..\..\Source\OpenApiGen.SettingsEditor.pas',
+  SettingsTests in 'SettingsTests.pas',
+  EditorTests in 'EditorTests.pas',
+  OpenApiGui.Session in '..\..\Gui\OpenApiGui.Session.pas',
+  SessionTests in 'SessionTests.pas';
 
 function LoadOptions(const ConfigPath: string): TBuilderOptions;
 begin
@@ -176,6 +180,8 @@ begin
     TestInvalidDocument;
     TestWarningAndLogger;
     RunSettingsTests;
+    RunEditorTests;
+    RunSessionTests;
   except
     on E: Exception do
     begin
