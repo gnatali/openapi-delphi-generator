@@ -24,6 +24,7 @@ uses
   OpenApiGen.V3.Document in '..\Source\OpenApiGen.V3.Document.pas',
   OpenApiGen.CodeDom in '..\Source\OpenApiGen.CodeDom.pas',
   OpenApiGen.DelphiWriter in '..\Source\OpenApiGen.DelphiWriter.pas',
+  OpenApiGen.TypeOrder in '..\Source\OpenApiGen.TypeOrder.pas',
   OpenApiGen.EndpointKeys in '..\Source\OpenApiGen.EndpointKeys.pas',
   OpenApiGen.Selection in '..\Source\OpenApiGen.Selection.pas',
   OpenApiGen.Settings in '..\Source\OpenApiGen.Settings.pas',

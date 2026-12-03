@@ -150,7 +150,7 @@ begin
   Check(SettingsCode('{''version'':1,''swagger'':''s.json'',''outputt'':1,''targets'':[]}') = 'E-CLE-INCONNUE|outputt',
     'cle inconnue a la racine : E-CLE-INCONNUE avec chemin');
   Check(SettingsCode('{''version'':1,''swagger'':''s.json'',''targets'':[{''name'':''A'',''outputDir'':''o'',''endpoints'':''all'',''output'':{''eol'':''lf''}}]}') =
-    'E-CLE-INCONNUE|targets[0].output', 'cle inconnue dans une cible : chemin targets[0].output');
+    'E-CLE-INCONNUE|targets[0].output.eol', 'cle inconnue dans output : chemin targets[0].output.eol');
   Check(SettingsCode('{''version'':1,''swagger'':''s.json'',''targets'':[{''name'':''A'',''outputDir'':''o'',''units'':{''clien'':''x''},''endpoints'':''all''}]}') =
     'E-CLE-INCONNUE|targets[0].units.clien', 'cle inconnue dans units');
   Check(SettingsCode('{''version'':1,''swagger'':null,''targets'':[]}').StartsWith('E-PARAM-ILLISIBLE'), 'null refuse');

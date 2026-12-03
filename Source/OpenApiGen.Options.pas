@@ -104,8 +104,37 @@ type
     property JsonUnit: string read FJsonUnit write FJsonUnit;
   end;
 
+  /// <summary>Options de forme des fichiers generes (jalon M5, decisions D26 et D33). Defauts neutres :
+  /// la sortie ne change pas tant qu'elles ne sont pas demandees.</summary>
+  TOutputOptions = class
+  private
+    FEncoding: string;
+    FNoForwardDecls: Boolean;
+  public
+    constructor Create;
+    /// <summary>"utf-8" (defaut, sans BOM) ou "utf-8-bom".</summary>
+    property Encoding: string read FEncoding write FEncoding;
+    /// <summary>Supprime les declarations anticipees (Nom = class;) sauf pour les cycles, et ordonne les types
+    /// de facon que les dependances precedent leurs dependants.</summary>
+    property NoForwardDecls: Boolean read FNoForwardDecls write FNoForwardDecls;
+  end;
+
+  /// <summary>Unites ajoutees a la clause uses de chacune des trois unites generees (jalon M5).</summary>
+  TUsesOptions = class
+  private
+    FClient: TArray<string>;
+    FModel: TArray<string>;
+    FJson: TArray<string>;
+  public
+    property Client: TArray<string> read FClient write FClient;
+    property Model: TArray<string> read FModel write FModel;
+    property Json: TArray<string> read FJson write FJson;
+  end;
+
   TBuilderOptions = class
   private
+    FOutput: TOutputOptions;
+    FUses: TUsesOptions;
     FUnitNames: TUnitNameOptions;
     FClientName: string;
     FDocumentUrl: string;
@@ -121,6 +150,8 @@ type
     destructor Destroy; override;
     property ClientName: string read FClientName write FClientName;
     property UnitNames: TUnitNameOptions read FUnitNames;
+    property Output: TOutputOptions read FOutput;
+    property UsedUnits: TUsesOptions read FUses;
     property DocumentUrl: string read FDocumentUrl write FDocumentUrl;
     property DtoOptions: TDtoOptions read FDtoOptions;
     property ServiceOptions: TServiceOptions read FServiceOptions;
@@ -132,6 +163,14 @@ type
   end;
 
 implementation
+
+{ TOutputOptions }
+
+constructor TOutputOptions.Create;
+begin
+  inherited Create;
+  FEncoding := 'utf-8';
+end;
 
 { TDtoOptions }
 
@@ -223,11 +262,15 @@ begin
   FDtoOptions := TDtoOptions.Create;
   FServiceOptions := TServiceOptions.Create;
   FUnitNames := TUnitNameOptions.Create;
+  FOutput := TOutputOptions.Create;
+  FUses := TUsesOptions.Create;
   FClientName := 'Api';
 end;
 
 destructor TBuilderOptions.Destroy;
 begin
+  FUses.Free;
+  FOutput.Free;
   FUnitNames.Free;
   FDtoOptions.Free;
   FServiceOptions.Free;

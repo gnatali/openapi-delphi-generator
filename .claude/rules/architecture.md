@@ -33,13 +33,14 @@ Le moteur n'a aucune sortie console ni écriture de fichier : `Run(TGenRequest):
 | `Metadata` | `TMetaClient`, `TMetaService`, `TMetaMethod`, `IMetaType`… : le contrat entre analyse et génération. |
 | `Builder` | Métadonnées → modèle objet de code (DTO, convertisseurs JSON, services, client). |
 | `CodeDom`, `DelphiWriter` | Modèle objet de code Delphi et écriture du source. |
+| `TypeOrder` | Ordre des types d'une unité (post-ordre : dépendances d'abord) et déclarations anticipées nécessaires aux cycles (option `noForwardDecls`, D33). |
 | `V2.Importer`, `V3.Importer` | Orchestration document → fichiers en mémoire. `Collections` : utilitaires. `Logging` : `ILogger` (Error/Info/Warning), `TConsoleLogger`, `SetLogger`. |
 
 ## Mode paramétrage (`-s`, `-check`)
 
 * `OpenApiDelphiGen -s:<paramétrage.json> [-check]` ; incompatible avec `-i -o -n -u -m -c` (code 2). Pas d'en-tête de version ; rapport « cible: fichier: statut » sur stdout ; messages `error|warning CODE: texte [cible, endpoint, chemin]` sur stderr.
 * Codes de retour (mode `-s` seulement) : 0 réussi ou identique, 1 écart (`-check`), 2 erreur. Le mode historique garde 0 et 1.
-* Format version 1 : `version`, `swagger`, `options` (mêmes propriétés que `-c`), `targets[]` = `name`, `outputDir`, `units` (`client`, `model`, `json`, noms à points acceptés), `interfaceGuids`, `endpoints` (`"all"` ou `[{ "key": "GET /x" }]`). Toute autre clé est `E-CLE-INCONNUE` (les clés des jalons suivants s'ajoutent à leur jalon). Chemins relatifs au fichier de paramétrage.
+* Format version 1 : `version`, `swagger`, `options` (mêmes propriétés que `-c`), `targets[]` = `name`, `outputDir`, `units` (`client`, `model`, `json`, noms à points acceptés), `output` (`encoding` : `utf-8` défaut ou `utf-8-bom` ; `noForwardDecls` : booléen), `uses` (`client`, `model`, `json` : unités ajoutées en fin de clause `uses`, sans doublon), `interfaceGuids` (aussi le GUID de l'interface du client, indexé par son nom final, émis seulement s'il est donné), `endpoints` (`"all"` ou `[{ "key": "GET /x" }]`). Toute autre clé est `E-CLE-INCONNUE` (les clés des jalons suivants s'ajoutent à leur jalon). Chemins relatifs au fichier de paramétrage.
 * Le moteur reçoit `Selection.Enabled` : opérations non cochées retirées, schémas inatteignables élagués (jamais lus), puis analyse **stricte** (`Strict` sur les analyseurs et le constructeur) : un endpoint ou schéma atteignable que le générateur ne sait pas produire est `E-ENDPOINT-NON-GENERE`, une collision de noms de méthode ou de DTO de structure différente `E-COLLISION`, un GUID d'interface absent ou invalide `E-GUID`. Hors mode strict, avertissement et endpoint ignoré comme avant.
 * Les erreurs typées sont des `EGeneratorError` (code, clé d'endpoint, chemin JSON). Codes déjà émis : `E-PARAM-ILLISIBLE`, `E-VERSION`, `E-CLE-INCONNUE`, `E-SWAGGER-ILLISIBLE`, `E-ENDPOINT-DISPARU`, `E-ENDPOINT-DOUBLON`, `E-VERSION-MELANGEE`, `E-COLLISION`, `E-ENDPOINT-NON-GENERE`, `E-GUID`, `E-ECRITURE`, `W-3.1`, plus `E-GENERATION` (toute autre erreur, hors catalogue du brief). Les codes des fonctions à venir (réponses, amorçage, découpage d'URL…) viennent avec leur jalon.
 * `-check` : fichier absent = écart, fichiers en trop ignorés, écart limité aux fins de ligne signalé à part ; ne réécrit jamais ; la génération ne réécrit pas un fichier identique.
@@ -57,6 +58,8 @@ Trois unités par client : `<Nom>Client.pas`, `<Nom>Dtos.pas`, `<Nom>Json.pas` (
 
 * Le format est **figé** : UTF-8 sans BOM, fins de ligne CRLF, lignes `uses` terminées par `, `, lignes vides indentées de deux espaces dans la section `type`. Toute modification du `DelphiWriter` doit produire une sortie identique (voir `build-and-tests.md`).
 * Les GUID d'interface sont aléatoires sauf ceux fournis par `ServiceOptions.InterfaceGuids`.
+* Options de forme (jalon M5), **toutes neutres par défaut** (`Tests/Ref` reste identique) : `Output.Encoding` (`utf-8` sans BOM, `utf-8-bom` ; jamais Windows-1252, D26), `Output.NoForwardDecls` (types ordonnés dépendances d'abord par `TypeOrder`, déclaration anticipée seulement pour la cible d'une arête de retour, donc pas pour une classe qui se référence elle-même ; une classe de liste `TXList = class(TObjectList<TX>)` forme un vrai cycle avec `TX`), `UsedUnits.Client|Model|Json` (propriétés de `TBuilderOptions`, donc aussi acceptées dans `-c` ; clé `uses` du paramétrage). Dans `-c` : `"Output": { "Encoding": "utf-8-bom", "NoForwardDecls": true }`.
+* L'interface du client reçoit un GUID seulement si `InterfaceGuids` contient son nom final (`I<ClientName>Client` par défaut) ; absent : aucun GUID, sortie historique inchangée ; invalide : `E-GUID` en mode `-s`.
 
 ## Règles de lecture et d'analyse à conserver
 

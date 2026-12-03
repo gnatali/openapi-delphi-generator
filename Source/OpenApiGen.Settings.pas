@@ -32,6 +32,15 @@ type
     ModelUnit: string;
     JsonUnit: string;
     SelectAll: Boolean;
+    /// <summary>Sortie (M5) : encodage ("utf-8", "utf-8-bom") ; vide = celui des options.</summary>
+    Encoding: string;
+    /// <summary>Sortie (M5) : noForwardDecls donne ; NoForwardDecls en est la valeur.</summary>
+    HasNoForwardDecls: Boolean;
+    NoForwardDecls: Boolean;
+    /// <summary>Unites ajoutees a la clause uses de chaque unite generee (M5).</summary>
+    UsesClient: TArray<string>;
+    UsesModel: TArray<string>;
+    UsesJson: TArray<string>;
     /// <summary>Cles d'endpoint normalisees (D13), dans l'ordre du fichier.</summary>
     Keys: TArray<string>;
     constructor Create;
@@ -121,6 +130,16 @@ begin
       Result.UnitNames.ModelUnit := Target.ModelUnit;
     if Target.JsonUnit <> '' then
       Result.UnitNames.JsonUnit := Target.JsonUnit;
+    if Target.Encoding <> '' then
+      Result.Output.Encoding := Target.Encoding;
+    if Target.HasNoForwardDecls then
+      Result.Output.NoForwardDecls := Target.NoForwardDecls;
+    if Length(Target.UsesClient) > 0 then
+      Result.UsedUnits.Client := Target.UsesClient;
+    if Length(Target.UsesModel) > 0 then
+      Result.UsedUnits.Model := Target.UsesModel;
+    if Length(Target.UsesJson) > 0 then
+      Result.UsedUnits.Json := Target.UsesJson;
     for Pair in Target.InterfaceGuids do
       Result.ServiceOptions.InterfaceGuids.AddOrSetValue(Pair.Key, Pair.Value);
   except
@@ -190,6 +209,29 @@ begin
     Fail('E-PARAM-ILLISIBLE', Format('"%s" cannot be empty', [Join(Path, Name)]), Join(Path, Name));
 end;
 
+function GetStringList(Obj: TJSONObject; const Path, Name: string): TArray<string>;
+var
+  Value: TJSONValue;
+  I: Integer;
+  ItemPath: string;
+begin
+  Result := nil;
+  Value := Obj.GetValue(Name);
+  if Value = nil then
+    Exit;
+  if not (Value is TJSONArray) then
+    Fail('E-PARAM-ILLISIBLE', Format('"%s" must be an array of strings', [Join(Path, Name)]), Join(Path, Name));
+  SetLength(Result, TJSONArray(Value).Count);
+  for I := 0 to TJSONArray(Value).Count - 1 do
+  begin
+    ItemPath := Format('%s[%d]', [Join(Path, Name), I]);
+    if (not (TJSONArray(Value).Items[I] is TJSONString)) or (TJSONArray(Value).Items[I] is TJSONNumber) or
+      (Trim(TJSONString(TJSONArray(Value).Items[I]).Value) = '') then
+      Fail('E-PARAM-ILLISIBLE', Format('"%s" must be a non-empty string', [ItemPath]), ItemPath);
+    Result[I] := Trim(TJSONString(TJSONArray(Value).Items[I]).Value);
+  end;
+end;
+
 procedure ReadEndpoints(Target: TTargetSettings; Value: TJSONValue; const Path: string);
 var
   Arr: TJSONArray;
@@ -248,11 +290,11 @@ end;
 
 procedure ReadTarget(Target: TTargetSettings; Obj: TJSONObject; const Path: string);
 var
-  Units, Guids: TJSONObject;
+  Units, Guids, Output, UsesObj: TJSONObject;
   I: Integer;
   GuidPath: string;
 begin
-  CheckKeys(Obj, Path, ['name', 'outputDir', 'units', 'interfaceGuids', 'endpoints']);
+  CheckKeys(Obj, Path, ['name', 'outputDir', 'units', 'output', 'uses', 'interfaceGuids', 'endpoints']);
   Target.Name := GetString(Obj, Path, 'name', True);
   Target.OutputDir := GetString(Obj, Path, 'outputDir', True);
 
@@ -263,6 +305,33 @@ begin
     Target.ClientUnit := GetString(Units, Join(Path, 'units'), 'client', False);
     Target.ModelUnit := GetString(Units, Join(Path, 'units'), 'model', False);
     Target.JsonUnit := GetString(Units, Join(Path, 'units'), 'json', False);
+  end;
+
+  if Obj.GetValue('output') <> nil then
+  begin
+    Output := AsObject(Obj.GetValue('output'), Join(Path, 'output'));
+    CheckKeys(Output, Join(Path, 'output'), ['encoding', 'noForwardDecls']);
+    Target.Encoding := GetString(Output, Join(Path, 'output'), 'encoding', False);
+    if (Target.Encoding <> '') and (Target.Encoding <> 'utf-8') and (Target.Encoding <> 'utf-8-bom') then
+      Fail('E-PARAM-ILLISIBLE', Format('"%s" must be "utf-8" or "utf-8-bom"', [Join(Join(Path, 'output'), 'encoding')]),
+        Join(Join(Path, 'output'), 'encoding'));
+    if Output.GetValue('noForwardDecls') <> nil then
+    begin
+      if not (Output.GetValue('noForwardDecls') is TJSONBool) then
+        Fail('E-PARAM-ILLISIBLE', Format('"%s" must be true or false', [Join(Join(Path, 'output'), 'noForwardDecls')]),
+          Join(Join(Path, 'output'), 'noForwardDecls'));
+      Target.HasNoForwardDecls := True;
+      Target.NoForwardDecls := TJSONBool(Output.GetValue('noForwardDecls')).AsBoolean;
+    end;
+  end;
+
+  if Obj.GetValue('uses') <> nil then
+  begin
+    UsesObj := AsObject(Obj.GetValue('uses'), Join(Path, 'uses'));
+    CheckKeys(UsesObj, Join(Path, 'uses'), ['client', 'model', 'json']);
+    Target.UsesClient := GetStringList(UsesObj, Join(Path, 'uses'), 'client');
+    Target.UsesModel := GetStringList(UsesObj, Join(Path, 'uses'), 'model');
+    Target.UsesJson := GetStringList(UsesObj, Join(Path, 'uses'), 'json');
   end;
 
   if Obj.GetValue('interfaceGuids') <> nil then

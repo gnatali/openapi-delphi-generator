@@ -40,6 +40,7 @@ type
     function JsonConverterType: TCodeTypeDeclaration;
 
     procedure GenerateClient;
+    procedure AddUsedUnits(CodeUnit: TCodeUnit; const Names: TArray<string>);
     procedure GenerateConfig;
     procedure GenerateServiceInterfaceMethod(CodeMethod: TCodeMemberMethod; MetaMethod: TMetaMethod);
     procedure GenerateServiceClassMethod(CodeMethod: TCodeMemberMethod; MetaMethod: TMetaMethod);
@@ -162,6 +163,29 @@ begin
 
   // Generate client
   GenerateClient;
+
+  // Unites ajoutees par le parametrage (M5), apres celles du generateur
+  AddUsedUnits(FClientUnit, Options.UsedUnits.Client);
+  AddUsedUnits(FDtoUnit, Options.UsedUnits.Model);
+  AddUsedUnits(FJsonUnit, Options.UsedUnits.Json);
+end;
+
+procedure TOpenApiImporter.AddUsedUnits(CodeUnit: TCodeUnit; const Names: TArray<string>);
+var
+  Name, Existing: string;
+  Found: Boolean;
+begin
+  for Name in Names do
+  begin
+    if (Trim(Name) = '') or SameText(Trim(Name), CodeUnit.Name) then
+      Continue;
+    Found := False;
+    for Existing in CodeUnit.UsedUnits do
+      if SameText(Existing, Trim(Name)) then
+        Found := True;
+    if not Found then
+      CodeUnit.UseUnit(Trim(Name));
+  end;
 end;
 
 procedure TOpenApiImporter.GenerateService(Service: TMetaService);
@@ -478,6 +502,7 @@ var
   CodeType: TCodeTypeDeclaration;
   Service: TMetaService;
   CodeMethod: TCodeMemberMethod;
+  GuidStr: string;
 begin
   // Generate client interface
   CodeType := TCodeTypeDeclaration.Create;
@@ -485,6 +510,17 @@ begin
   CodeType.Name := FMetaClient.InterfaceName;
   CodeType.IsInterface := True;
   CodeType.BaseType := TCodeTypeReference.Create('IRestClient');
+  // GUID du client (M5) : seulement s'il est donne (InterfaceGuids, indexe par le nom final de l'interface) ;
+  // sans entree, rien n'est emis et la sortie historique est inchangee
+  if Options.ServiceOptions.InterfaceGuids.TryGetValue(FMetaClient.InterfaceName, GuidStr) then
+  begin
+    try
+      CodeType.InterfaceGuid := StringToGuid(GuidStr);
+    except
+      if FStrict then
+        raise EGeneratorError.Create('E-GUID', Format('Invalid GUID "%s" for interface %s', [GuidStr, FMetaClient.InterfaceName]));
+    end;
+  end;
   for Service in FMetaClient.Services do
     if FClientUnit.FindType(Service.InterfaceName) <> nil then
     begin

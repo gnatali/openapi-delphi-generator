@@ -8,12 +8,13 @@ interface
 
 uses
   System.SysUtils, System.Classes, System.Generics.Collections, System.Generics.Defaults,
-  OpenApiGen.CodeDom;
+  OpenApiGen.CodeDom, OpenApiGen.TypeOrder;
 
 type
   TDelphiCodeGenerator = class
   strict private
     FOutput: TStringBuilder;
+    FForwardDeclarations: Boolean;
     procedure Line(Indent: Integer; const S: string);
     procedure WriteComments(Comments: TObjectList<TCodeComment>; Indent: Integer);
     procedure WriteAttributes(Attrs: TObjectList<TCodeAttributeDeclaration>; Indent: Integer);
@@ -32,6 +33,10 @@ type
     function ExpressionText(Expr: TCodeExpression): string;
     function MethodIsFunction(Method: TCodeMemberMethod): Boolean;
   public
+    constructor Create;
+    /// <summary>Vrai (defaut) : une declaration anticipee par classe, ordre des types inchange. Faux (D33) : types
+    /// ordonnes dependances d'abord, declaration anticipee seulement pour les cycles.</summary>
+    property ForwardDeclarations: Boolean read FForwardDeclarations write FForwardDeclarations;
     function GenerateCodeFromUnit(CodeUnit: TCodeUnit): string;
     /// <summary>Indique si le nom est un mot reserve du langage (comparaison insensible a la casse).</summary>
     class function IsReservedWord(const Name: string): Boolean; static;
@@ -414,6 +419,12 @@ begin
   Line(0, '');
 end;
 
+constructor TDelphiCodeGenerator.Create;
+begin
+  inherited Create;
+  FForwardDeclarations := True;
+end;
+
 function TDelphiCodeGenerator.GenerateCodeFromUnit(CodeUnit: TCodeUnit): string;
 var
   Directive: TCodeDirective;
@@ -422,7 +433,21 @@ var
   Member: TCodeTypeMember;
   I: Integer;
   HasForwards: Boolean;
+  Order: TTypeOrder;
 begin
+  if FForwardDeclarations then
+  begin
+    // Format historique : ordre d'origine, une declaration anticipee par classe
+    SetLength(Order.Types, CodeUnit._Types.Count);
+    SetLength(Order.NeedsForward, CodeUnit._Types.Count);
+    for I := 0 to CodeUnit._Types.Count - 1 do
+    begin
+      Order.Types[I] := CodeUnit._Types[I];
+      Order.NeedsForward[I] := CodeUnit._Types[I].IsClass and not CodeUnit._Types[I].IsInterface;
+    end;
+  end
+  else
+    Order := OrderTypes(CodeUnit);
   FOutput := TStringBuilder.Create;
   try
     Line(0, 'unit ' + CodeUnit.Name + ';');
@@ -462,23 +487,26 @@ begin
 
       // Declarations anticipees des classes
       HasForwards := False;
-      for CodeType in CodeUnit._Types do
-        if CodeType.IsClass and not CodeType.IsInterface then
+      for I := 0 to High(Order.Types) do
+        if Order.NeedsForward[I] then
         begin
-          Line(2, CodeType.Name + ' = class;');
+          if Order.Types[I].IsInterface then
+            Line(2, Order.Types[I].Name + ' = interface;')
+          else
+            Line(2, Order.Types[I].Name + ' = class;');
           HasForwards := True;
         end;
       if HasForwards then
         Line(2, '');
 
-      for CodeType in CodeUnit._Types do
+      for CodeType in Order.Types do
         WriteTypeDeclaration(CodeType);
     end;
 
     Line(0, 'implementation');
     Line(0, '');
 
-    for CodeType in CodeUnit._Types do
+    for CodeType in Order.Types do
       if HasImplementation(CodeType) then
       begin
         Line(0, '{ ' + CodeType.Name + ' }');

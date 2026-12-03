@@ -25,6 +25,7 @@ uses
   OpenApiGen.V3.Document in '..\..\Source\OpenApiGen.V3.Document.pas',
   OpenApiGen.CodeDom in '..\..\Source\OpenApiGen.CodeDom.pas',
   OpenApiGen.DelphiWriter in '..\..\Source\OpenApiGen.DelphiWriter.pas',
+  OpenApiGen.TypeOrder in '..\..\Source\OpenApiGen.TypeOrder.pas',
   OpenApiGen.EndpointKeys in '..\..\Source\OpenApiGen.EndpointKeys.pas',
   OpenApiGen.Selection in '..\..\Source\OpenApiGen.Selection.pas',
   OpenApiGen.Settings in '..\..\Source\OpenApiGen.Settings.pas',
@@ -34,7 +35,8 @@ uses
   SettingsTests in 'SettingsTests.pas',
   EditorTests in 'EditorTests.pas',
   OpenApiGui.Session in '..\..\Gui\OpenApiGui.Session.pas',
-  SessionTests in 'SessionTests.pas';
+  SessionTests in 'SessionTests.pas',
+  OutputTests in 'OutputTests.pas';
 
 function LoadOptions(const ConfigPath: string): TBuilderOptions;
 begin
@@ -182,6 +184,7 @@ begin
     RunSettingsTests;
     RunEditorTests;
     RunSessionTests;
+    RunOutputTests;
   except
     on E: Exception do
     begin

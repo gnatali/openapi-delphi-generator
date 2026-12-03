@@ -1,4 +1,4 @@
-﻿<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
     <PropertyGroup>
         <ProjectGuid>{C6B5D770-790C-401A-95DF-F22D98BC81B3}</ProjectGuid>
         <ProjectVersion>20.3</ProjectVersion>
@@ -199,6 +199,7 @@
         <DCCReference Include="OpenApiGen.V3.Document.pas"/>
         <DCCReference Include="OpenApiGen.CodeDom.pas"/>
         <DCCReference Include="OpenApiGen.DelphiWriter.pas"/>
+        <DCCReference Include="OpenApiGen.TypeOrder.pas"/>
         <DCCReference Include="OpenApiGen.Config.pas"/>
         <DCCReference Include="OpenApiGen.Output.pas"/>
         <DCCReference Include="OpenApiGen.Engine.pas"/>
