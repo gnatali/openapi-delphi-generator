@@ -43,7 +43,10 @@ type
     procedure AddUsedUnits(CodeUnit: TCodeUnit; const Names: TArray<string>);
     procedure GenerateConfig;
     procedure GenerateServiceInterfaceMethod(CodeMethod: TCodeMemberMethod; MetaMethod: TMetaMethod);
-    procedure GenerateServiceClassMethod(CodeMethod: TCodeMemberMethod; MetaMethod: TMetaMethod);
+    procedure GenerateServiceClassMethod(CodeMethod: TCodeMemberMethod; MetaMethod: TMetaMethod; const IgnoreStatuses: TArray<Integer>);
+    procedure GenerateSplitClassMethod(ServiceClass: TCodeTypeDeclaration; CodeMethod: TCodeMemberMethod; MetaMethod: TMetaMethod);
+    procedure GenerateSplitMerge(ServiceClass: TCodeTypeDeclaration; const MergeName: string; MetaMethod: TMetaMethod);
+    function UniqueLocal(MetaMethod: TMetaMethod; const Base: string): string;
     function GenerateMethodParam(CodeMethod: TCodeMemberMethod; MetaParam: TMetaParam): TCodeParameterDeclaration;
     function GenerateDTOClass(ObjType: TObjectMetaType): TCodeTypeDeclaration;
     procedure GenerateDTOProperty(CodeType: TCodeTypeDeclaration; Prop: TMetaProperty);
@@ -52,6 +55,8 @@ type
     function GenerateArrayType(ArrType: TArrayMetaType): TCodeTypeAliasDeclaration;
     procedure GenerateArraySerialization(ArrType: TArrayMetaType);
     procedure GenerateArrayDeserialization(ArrType: TArrayMetaType);
+    procedure GenerateCheckError(ServiceClass: TCodeTypeDeclaration; const ServiceName: string);
+    procedure GenerateClientConfigMembers(CodeType: TCodeTypeDeclaration);
     function GenerateDictionaryType(Dict: TDictionaryMetaType): TCodeTypeDeclaration;
     procedure GenerateDictionarySerialization(Dict: TDictionaryMetaType);
     procedure GenerateDictionaryDeserialization(Dict: TDictionaryMetaType);
@@ -205,7 +210,10 @@ begin
 
   ParentIntf := GenerateServiceInterface(Service);
   if not Options.XDataService then
-    ParentClass := GenerateServiceClass(Service.ServiceClass, Service.InterfaceName)
+  begin
+    ParentClass := GenerateServiceClass(Service.ServiceClass, Service.InterfaceName);
+    GenerateCheckError(ParentClass, Service.ServiceName);
+  end
   else
     ParentClass := nil;
 
@@ -221,13 +229,58 @@ begin
     if ParentClass <> nil then
     begin
       RttiMethod := ParentClass.AddProcedure(MetaMethod.CodeName, mvPublic);
-      GenerateServiceClassMethod(RttiMethod, MetaMethod);
+      if MetaMethod.UrlSplit <> nil then
+        GenerateSplitClassMethod(ParentClass, RttiMethod, MetaMethod)
+      else
+        GenerateServiceClassMethod(RttiMethod, MetaMethod, nil);
       DoMethodCreated(RttiMethod, ParentClass);
     end;
   end;
 end;
 
-procedure TOpenApiImporter.GenerateServiceClassMethod(CodeMethod: TCodeMemberMethod; MetaMethod: TMetaMethod);
+// CheckError d'un service (M8b, D30) : texte par statut, texte par defaut, exception declaree ; contrat de
+// constructeur fixe (message, Response.ContentAsString, Response). Sans entree, le CheckError du runtime reste.
+procedure TOpenApiImporter.GenerateCheckError(ServiceClass: TCodeTypeDeclaration; const ServiceName: string);
+var
+  Entry: TCheckErrorEntry;
+  Method: TCodeMemberMethod;
+  Cond, Inner: TCodeConditionStatement;
+  Codes: TArray<Integer>;
+  Code: Integer;
+  Text: string;
+begin
+  if not Options.CheckErrors.TryGet(ServiceName, Entry) then
+    Exit;
+  Method := ServiceClass.AddProcedure('CheckError', mvProtected);
+  Method.AddParameter('Response', 'IRestResponse');
+  Method.Directives := [mdOverride];
+
+  Cond := TCodeConditionStatement.Create;
+  Method.Statements.Add(Cond);
+  Cond.Condition := TCodeSnippetExpression.Create('(Response.StatusCode < 200) or (Response.StatusCode >= 300)');
+
+  Codes := Entry.Statuses.Keys.ToArray;
+  TArray.Sort<Integer>(Codes);
+  for Code in Codes do
+  begin
+    Inner := TCodeConditionStatement.Create;
+    Cond.TrueStatements.Add(Inner);
+    Inner.Condition := TCodeSnippetExpression.Create(Format('Response.StatusCode = %d', [Code]));
+    Inner.TrueStatements.AddSnippetFmt('raise %s.Create(%s, Response.ContentAsString, Response)',
+      [Entry.ExceptionClass, QuotedStr(Entry.Statuses[Code])]);
+  end;
+  Text := Entry.DefaultText;
+  if Text = '' then
+    Text := 'Request failed';
+  Cond.TrueStatements.AddSnippetFmt('raise %s.Create(%s, Response.ContentAsString, Response)',
+    [Entry.ExceptionClass, QuotedStr(Text)]);
+
+  if Entry.ExceptionUnit <> '' then
+    AddUsedUnits(FClientUnit, [Entry.ExceptionUnit]);
+end;
+
+procedure TOpenApiImporter.GenerateServiceClassMethod(CodeMethod: TCodeMemberMethod; MetaMethod: TMetaMethod;
+  const IgnoreStatuses: TArray<Integer>);
 const
   cIndex = 'I';
 var
@@ -235,7 +288,9 @@ var
   Statements: TCodeStatements;
   Countable: ICountableMetaType;
   ForStatement: TCodeForStatement;
-  ParamValue: string;
+  ParamValue, IgnoreCondition: string;
+  IgnoreCode: Integer;
+  IgnoreCond: TCodeConditionStatement;
 begin
   // Method declaration
   for Param in MetaMethod.Params do
@@ -300,6 +355,23 @@ begin
   // read response
   CodeMethod.DeclareVar('Response', 'IRestResponse');
   Statements.AddSnippet('Response := ExecuteRequest(Request)');
+  // Statuts ignores (decoupage d'URL, M8c) : aucun resultat pour ce lot, sans erreur
+  if Length(IgnoreStatuses) > 0 then
+  begin
+    IgnoreCondition := '';
+    for IgnoreCode in IgnoreStatuses do
+    begin
+      if IgnoreCondition <> '' then
+        IgnoreCondition := IgnoreCondition + ' or ';
+      IgnoreCondition := IgnoreCondition + Format('(Response.StatusCode = %d)', [IgnoreCode]);
+    end;
+    IgnoreCond := TCodeConditionStatement.Create;
+    Statements.Add(IgnoreCond);
+    IgnoreCond.Condition := TCodeSnippetExpression.Create(IgnoreCondition);
+    if MetaMethod.ReturnType <> nil then
+      IgnoreCond.TrueStatements.AddSnippet('Result := nil');
+    IgnoreCond.TrueStatements.AddSnippet('Exit');
+  end;
   Statements.AddSnippet('CheckError(Response)');
   if MetaMethod.ReturnType <> nil then
   begin
@@ -308,6 +380,190 @@ begin
     else
       Statements.AddSnippetFmt('Result := Converter.%s(Response.ContentAsString)', [MetaMethod.ReturnType.FromJsonFunctionName]);
   end;
+end;
+
+// Nom de variable locale qui ne heurte ni un parametre de la methode ni un identifiant du corps.
+function TOpenApiImporter.UniqueLocal(MetaMethod: TMetaMethod; const Base: string): string;
+var
+  Again: Boolean;
+  Param: TMetaParam;
+begin
+  Result := Base;
+  repeat
+    Again := SameText(Result, 'Result') or SameText(Result, 'Request') or SameText(Result, 'Response');
+    for Param in MetaMethod.Params do
+      if SameText(Param.CodeName, Result) then
+        Again := True;
+    if Again then
+      Result := Result + '_';
+  until not Again;
+end;
+
+// Fusion d'un lot dans le resultat (M8c, D31) : le premier lot qui porte la propriete devient le resultat. Liste :
+// les elements sont deplaces puis le conteneur du lot est libere ; dictionnaire : la premiere valeur d'une cle gagne,
+// les suivantes sont liberees avec le lot.
+procedure TOpenApiImporter.GenerateSplitMerge(ServiceClass: TCodeTypeDeclaration; const MergeName: string; MetaMethod: TMetaMethod);
+var
+  Split: TMetaUrlSplit;
+  Method: TCodeMemberMethod;
+  Cond: TCodeConditionStatement;
+  ForStatement: TCodeForStatement;
+  TargetParam: TCodeParameterDeclaration;
+  ReturnName, PropName: string;
+  Dict: TDictionaryMetaType;
+begin
+  Split := MetaMethod.UrlSplit;
+  ReturnName := MetaMethod.ReturnType.TypeName;
+  PropName := Split.Prop.PropName;
+  Method := ServiceClass.AddProcedure(MergeName, mvPrivate);
+  TargetParam := Method.AddParameter('Target', ReturnName);
+  TargetParam.Modifier := pmVar;
+  Method.AddParameter('Part', ReturnName);
+
+  Cond := TCodeConditionStatement.Create;
+  Method.Statements.Add(Cond);
+  Cond.Condition := TCodeSnippetExpression.Create('Part = nil');
+  Cond.TrueStatements.AddSnippet('Exit');
+
+  Cond := TCodeConditionStatement.Create;
+  Method.Statements.Add(Cond);
+  Cond.Condition := TCodeSnippetExpression.Create('Target = nil');
+  Cond.TrueStatements.AddSnippet('Target := Part');
+  Cond.TrueStatements.AddSnippet('Exit');
+
+  Cond := TCodeConditionStatement.Create;
+  Method.Statements.Add(Cond);
+  Cond.Condition := TCodeSnippetExpression.Create(Format('Part.%s = nil', [PropName]));
+  Cond.TrueStatements.AddSnippet('Part.Free');
+  Cond.TrueStatements.AddSnippet('Exit');
+
+  Cond := TCodeConditionStatement.Create;
+  Method.Statements.Add(Cond);
+  Cond.Condition := TCodeSnippetExpression.Create(Format('Target.%s = nil', [PropName]));
+  Cond.TrueStatements.AddSnippet('Target.Free');
+  Cond.TrueStatements.AddSnippet('Target := Part');
+  Cond.TrueStatements.AddSnippet('Exit');
+
+  if Split.IsDictionary then
+  begin
+    Dict := Split.Prop.PropType as TDictionaryMetaType;
+    Method.DeclareVar('Key', Dict.KeyType.TypeName);
+    ForStatement := TCodeForStatement.Create;
+    Method.Statements.Add(ForStatement);
+    ForStatement.VarName := 'Key';
+    ForStatement.InCollection := Format('Part.%s.Keys.ToArray', [PropName]);
+    Cond := TCodeConditionStatement.Create;
+    ForStatement.Statements.Add(Cond);
+    Cond.Condition := TCodeSnippetExpression.Create(Format('not Target.%s.ContainsKey(Key)', [PropName]));
+    Cond.TrueStatements.AddSnippetFmt('Target.%s.Add(Key, Part.%s.ExtractPair(Key).Value)', [PropName, PropName]);
+  end
+  else
+  begin
+    if Split.Prop.PropType is TObjectListMetaType then
+      Method.AddSnippetFmt('Part.%s.OwnsObjects := False', [PropName]);
+    Method.AddSnippetFmt('Target.%s.AddRange(Part.%s)', [PropName, PropName]);
+  end;
+  Method.AddSnippet('Part.Free');
+end;
+
+// Methode a decoupage d'URL (M8c, D31) : la methode publique repartit le parametre tableau en lots dont l'URL encodee
+// ne depasse pas MaxUrlLength, execute chaque lot par une methode privee <Nom>Batch et fusionne les reponses par
+// <Nom>Merge. Un lot dont le statut est ignore ne donne aucun resultat.
+procedure TOpenApiImporter.GenerateSplitClassMethod(ServiceClass: TCodeTypeDeclaration; CodeMethod: TCodeMemberMethod;
+  MetaMethod: TMetaMethod);
+var
+  Split: TMetaUrlSplit;
+  Countable: ICountableMetaType;
+  Helper: TCodeMemberMethod;
+  Param: TMetaParam;
+  ForStatement: TCodeForStatement;
+  ValueCond, FlushCond, LastCond: TCodeConditionStatement;
+  Guard: TCodeTryExceptStatement;
+  BatchName, MergeName, Args, StartExpr, VarI, VarBatch, VarUsed, VarStart, VarSize, VarValue, CallText, ItemRef: string;
+begin
+  Split := MetaMethod.UrlSplit;
+  BatchName := MetaMethod.CodeName + 'Batch';
+  MergeName := MetaMethod.CodeName + 'Merge';
+
+  Helper := ServiceClass.AddProcedure(BatchName, mvPrivate);
+  GenerateServiceClassMethod(Helper, MetaMethod, Split.Statuses);
+  GenerateSplitMerge(ServiceClass, MergeName, MetaMethod);
+
+  // Methode publique : meme signature que celle de l'interface
+  for Param in MetaMethod.Params do
+    GenerateMethodParam(CodeMethod, Param);
+  CodeMethod.ReturnType.BaseType := MetaMethod.ReturnType.TypeName;
+
+  VarI := UniqueLocal(MetaMethod, 'I');
+  VarBatch := UniqueLocal(MetaMethod, 'Batch');
+  VarUsed := UniqueLocal(MetaMethod, 'Used');
+  VarStart := UniqueLocal(MetaMethod, 'Start');
+  VarSize := UniqueLocal(MetaMethod, 'Size');
+  VarValue := UniqueLocal(MetaMethod, 'Value');
+  CodeMethod.DeclareVar(VarI, 'Integer');
+  CodeMethod.DeclareVar(VarBatch, Split.Param.ParamType.TypeName);
+  CodeMethod.DeclareVar(VarStart, 'Integer');
+  CodeMethod.DeclareVar(VarUsed, 'Integer');
+  CodeMethod.DeclareVar(VarSize, 'Integer');
+  CodeMethod.DeclareVar(VarValue, 'string');
+
+  // Arguments d'un lot : les memes parametres, le tableau remplace par le lot courant
+  Args := '';
+  StartExpr := Format('UrlBaseLength(%s)', [QuotedStr(MetaMethod.UrlPath)]);
+  for Param in MetaMethod.Params do
+  begin
+    if Args <> '' then
+      Args := Args + ', ';
+    if Param = Split.Param then
+      Args := Args + VarBatch
+    else
+    begin
+      Args := Args + Param.CodeName;
+      // Les autres parametres de requete comptent dans la longueur de base
+      if Param.Location = TParamLocation.plQuery then
+        StartExpr := StartExpr + Format(' + EncodedQueryLength(%s, %s)', [QuotedStr(Param.RestName), Param.ParamType.CodeToParam(Param.CodeName)]);
+    end;
+  end;
+  CallText := Format('%s(Result, %s(%s))', [MergeName, BatchName, Args]);
+
+  Split.Param.ParamType.QueryInterface(ICountableMetaType, Countable);
+  ItemRef := Format('%s[%s]', [Split.Param.CodeName, VarI]);
+
+  CodeMethod.AddSnippet('Result := nil');
+  // Une erreur d'un lot libere ce qui est deja fusionne
+  Guard := TCodeTryExceptStatement.Create;
+  CodeMethod.Statements.Add(Guard);
+  Guard.ExceptStatements.AddSnippet('Result.Free');
+  Guard.ExceptStatements.AddSnippet('raise');
+  Guard.Statements.AddSnippetFmt('%s := %s', [VarStart, StartExpr]);
+  Guard.Statements.AddSnippetFmt('%s := %s', [VarUsed, VarStart]);
+  Guard.Statements.AddSnippetFmt('SetLength(%s, 0)', [VarBatch]);
+
+  ForStatement := TCodeForStatement.Create;
+  Guard.Statements.Add(ForStatement);
+  ForStatement.VarName := VarI;
+  ForStatement.InitialExpression := TCodeSnippetExpression.Create('0');
+  ForStatement.FinalExpression := TCodeSnippetExpression.Create(Format('Length(%s) - 1', [Split.Param.CodeName]));
+  ForStatement.Statements.AddSnippetFmt('%s := %s', [VarValue, Countable.GetItemType.CodeToParam(ItemRef)]);
+  ValueCond := TCodeConditionStatement.Create;
+  ForStatement.Statements.Add(ValueCond);
+  ValueCond.Condition := TCodeSnippetExpression.Create(Format('%s <> ''''', [VarValue]));
+  ValueCond.TrueStatements.AddSnippetFmt('%s := EncodedQueryLength(%s, %s)', [VarSize, QuotedStr(Split.Param.RestName), VarValue]);
+  FlushCond := TCodeConditionStatement.Create;
+  ValueCond.TrueStatements.Add(FlushCond);
+  FlushCond.Condition := TCodeSnippetExpression.Create(
+    Format('(Length(%s) > 0) and (%s + %s > %d)', [VarBatch, VarUsed, VarSize, Split.MaxLength]));
+  FlushCond.TrueStatements.AddSnippet(CallText);
+  FlushCond.TrueStatements.AddSnippetFmt('SetLength(%s, 0)', [VarBatch]);
+  FlushCond.TrueStatements.AddSnippetFmt('%s := %s', [VarUsed, VarStart]);
+  ValueCond.TrueStatements.AddSnippetFmt('SetLength(%s, Length(%s) + 1)', [VarBatch, VarBatch]);
+  ValueCond.TrueStatements.AddSnippetFmt('%s[High(%s)] := %s', [VarBatch, VarBatch, ItemRef]);
+  ValueCond.TrueStatements.AddSnippetFmt('Inc(%s, %s)', [VarUsed, VarSize]);
+
+  LastCond := TCodeConditionStatement.Create;
+  Guard.Statements.Add(LastCond);
+  LastCond.Condition := TCodeSnippetExpression.Create(Format('Length(%s) > 0', [VarBatch]));
+  LastCond.TrueStatements.AddSnippet(CallText);
 end;
 
 procedure TOpenApiImporter.GenerateServiceInterfaceMethod(CodeMethod: TCodeMemberMethod; MetaMethod: TMetaMethod);
@@ -550,8 +806,42 @@ begin
       CodeMethod.AddSnippetFmt('Result := %s.Create(Config)', [Service.ServiceClass]);
     end;
 
-  CodeType.AddConstructor
-    .AddSnippetFmt('inherited Create(%s.Create)', [FMetaClient.ConfigClass]);
+  if Options.ClientConfig.Active then
+    GenerateClientConfigMembers(CodeType)
+  else
+    CodeType.AddConstructor
+      .AddSnippetFmt('inherited Create(%s.Create)', [FMetaClient.ConfigClass]);
+end;
+
+// Classe de configuration ecrite a la main (M8a) : le constructeur du client prend les parametres declares et les
+// passe, avec les litteraux, au constructeur de la classe ; IsValide en option
+procedure TOpenApiImporter.GenerateClientConfigMembers(CodeType: TCodeTypeDeclaration);
+var
+  Cfg: TClientConfigOptions;
+  Ctor: TCodeMemberMethod;
+  Param: TClientConfigParam;
+  Arg: TClientConfigArg;
+  Args: string;
+begin
+  Cfg := Options.ClientConfig;
+  Args := '';
+  for Arg in Cfg.Args do
+  begin
+    if Args <> '' then
+      Args := Args + ', ';
+    if Arg.IsParam then
+      Args := Args + Arg.Value
+    else
+      Args := Args + QuotedStr(Arg.Value);
+  end;
+  if Cfg.IsValide then
+    CodeType.AddFunction('IsValide', 'Boolean', mvPublic).AddSnippet('Result := Config.BaseUrl <> ''''');
+  Ctor := CodeType.AddConstructor;
+  for Param in Cfg.Params do
+    Ctor.AddParameter(Param.Name, Param.TypeName).Modifier := pmConst;
+  Ctor.AddSnippetFmt('inherited Create(%s.Create(%s))', [Cfg.ConfigClass, Args]);
+  if Cfg.ConfigUnit <> '' then
+    AddUsedUnits(FClientUnit, [Cfg.ConfigUnit]);
 end;
 
 procedure TOpenApiImporter.GenerateXmlComments(Comments: TList<TCodeComment>; const Tag, Value: string);
@@ -568,6 +858,9 @@ var
   CodeType: TCodeTypeDeclaration;
   Method: TCodeMemberMethod;
 begin
+  // Classe de configuration ecrite a la main : rien a generer (M8a)
+  if Options.ClientConfig.Active then
+    Exit;
   // Generate config implementation
   CodeType := TCodeTypeDeclaration.Create;
   FClientUnit._Types.Add(CodeType);

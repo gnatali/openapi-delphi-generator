@@ -158,8 +158,8 @@ begin
     'E-CLE-INCONNUE|options', 'option inconnue : E-CLE-INCONNUE');
   Check(SettingsCode('{''version'':1,''swagger'':''s.json'',''targets'':[{''name'':''A'',''outputDir'':''o'',''endpoints'':[{''key'':''GET''}]}]}') =
     'E-PARAM-ILLISIBLE|targets[0].endpoints[0].key', 'cle d''endpoint mal formee');
-  Check(SettingsCode('{''version'':1,''swagger'':''s.json'',''targets'':[{''name'':''A'',''outputDir'':''o'',''endpoints'':[{''key'':''GET /a'',''urlSplit'':{}}]}]}') =
-    'E-CLE-INCONNUE|targets[0].endpoints[0].urlSplit', 'urlSplit pas encore connu (M8)');
+  Check(SettingsCode('{''version'':1,''swagger'':''s.json'',''targets'':[{''name'':''A'',''outputDir'':''o'',''endpoints'':[{''key'':''GET /a'',''retry'':{}}]}]}') =
+    'E-CLE-INCONNUE|targets[0].endpoints[0].retry', 'cle d''endpoint inconnue');
   Check(SettingsCode('{''version'':1,''swagger'':''s.json'',''targets'':[{''name'':''A'',''outputDir'':''o'',''endpoints'':[{''key'':''GET /a''},{''key'':''get /a/''}]}]}') =
     'E-ENDPOINT-DOUBLON|targets[0].endpoints[1].key', 'meme endpoint deux fois : E-ENDPOINT-DOUBLON');
   Check(SettingsCode('{''version'':1,''swagger'':''s.json'',''targets'':[{''name'':''A'',''outputDir'':''o'',''endpoints'':[{''key'':''GET /api/v2/x/{id}''},{''key'':''GET /api/v3/x/{name}''}]}]}') =

@@ -48,6 +48,9 @@ type
     procedure BeginEndpoint(const HttpMethod, Path: string);
     /// <summary>Remplace service et methode par ceux que le parametrage impose a l'endpoint courant.</summary>
     procedure ApplyEndpointNames(var ServiceName, MethodName: string);
+    /// <summary>Decoupage d'URL declare pour l'endpoint courant (M8c, D31) : verifie le parametre et la propriete de fusion
+    /// de la reponse, renseigne Method.UrlSplit. A appeler apres la construction de la methode.</summary>
+    procedure ApplyUrlSplit(Method: TMetaMethod; const HttpMethod, Path: string);
     /// <summary>Nom Delphi d'un parametre : nom impose pour l'endpoint courant, sinon table et regles de nommage.</summary>
     function ParamCodeName(const RestName: string): string;
     procedure DoGetPropName(var PropName: string; const Original: string);
@@ -787,6 +790,69 @@ procedure TOpenApiCustomAnalyzer.BeginEndpoint(const HttpMethod, Path: string);
 begin
   if not FOptions.ServiceOptions.EndpointNames.TryGetValue(EndpointKey(HttpMethod, Path), FCurrentNames) then
     FCurrentNames := nil;
+end;
+
+procedure TOpenApiCustomAnalyzer.ApplyUrlSplit(Method: TMetaMethod; const HttpMethod, Path: string);
+var
+  Split: TMetaUrlSplit;
+  Param, Other: TMetaParam;
+  Countable: ICountableMetaType;
+  PropName, Key: string;
+  Obj: TObjectMetaType;
+  Prop, Candidate: TMetaProperty;
+  PropType: IMetaType;
+
+  procedure Fail(const Msg: string);
+  begin
+    raise EGeneratorError.Create('E-DECOUPAGE-TYPE', Msg, Key);
+  end;
+
+begin
+  if (FCurrentNames = nil) or not FCurrentNames.SplitActive or Method.Ignore then
+    Exit;
+  Key := EndpointKey(HttpMethod, Path);
+  if FOptions.XDataService then
+    Fail('urlSplit is not supported by the XData flavour');
+
+  // Parametre a repartir : un parametre de requete de type tableau, le seul de cette forme
+  Param := Method.FindParamRest(FCurrentNames.SplitParam);
+  if Param = nil then
+    Fail(Format('urlSplit.param "%s" is not a parameter of the endpoint', [FCurrentNames.SplitParam]));
+  if (Param.Location <> TParamLocation.plQuery) or (Param.ParamType.QueryInterface(ICountableMetaType, Countable) <> S_OK) then
+    Fail(Format('urlSplit.param "%s" must be an array query parameter', [FCurrentNames.SplitParam]));
+  for Other in Method.Params do
+    if (Other <> Param) and (Other.Location = TParamLocation.plQuery) and (Other.ParamType.QueryInterface(ICountableMetaType, Countable) = S_OK) then
+      Fail(Format('urlSplit supports one array query parameter only ("%s" is another one)', [Other.RestName]));
+
+  // Propriete de la reponse ou les lots sont fusionnes : liste ou dictionnaire
+  PropName := FCurrentNames.SplitProperty;
+  if PropName = '' then
+    PropName := 'Message';
+  if (Method.ReturnType = nil) or not (Method.ReturnType is TObjectMetaType) then
+    Fail('urlSplit needs an object response to merge the batches into');
+  Obj := TObjectMetaType(Method.ReturnType);
+  Prop := nil;
+  for Candidate in Obj.Props do
+    if (Prop = nil) and (SameText(Candidate.PropName, PropName) or SameText(Candidate.RestName, PropName)) then
+      Prop := Candidate;
+  if Prop = nil then
+    Fail(Format('urlSplit: the response %s has no property "%s"', [Obj.TypeName, PropName]));
+  PropType := Prop.PropType;
+  if SameText(FCurrentNames.SplitMerge, 'dictionary') then
+  begin
+    if not (PropType is TDictionaryMetaType) then
+      Fail(Format('urlSplit: property "%s" of %s is not a dictionary', [PropName, Obj.TypeName]));
+  end
+  else if not (PropType is TListMetaType) then
+    Fail(Format('urlSplit: property "%s" of %s is not a list', [PropName, Obj.TypeName]));
+
+  Split := TMetaUrlSplit.Create;
+  Method.UrlSplit := Split;
+  Split.Param := Param;
+  Split.Prop := Prop;
+  Split.IsDictionary := SameText(FCurrentNames.SplitMerge, 'dictionary');
+  Split.Statuses := FCurrentNames.SplitStatuses;
+  Split.MaxLength := FOptions.ServiceOptions.MaxUrlLength;
 end;
 
 procedure TOpenApiCustomAnalyzer.ApplyEndpointNames(var ServiceName, MethodName: string);

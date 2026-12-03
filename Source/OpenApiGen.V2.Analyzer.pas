@@ -91,7 +91,9 @@ begin
   MetaClient.InterfaceName := Format('I%sClient', [Options.ClientName]);
   MetaClient.ClientClass := Format('T%sClient', [Options.ClientName]);
   MetaClient.ConfigClass := Format('T%sConfig', [Options.ClientName]);
-  MetaClient.BaseUrl := GetBaseUrl;
+  // Classe de configuration ecrite a la main (M8a, D28) : aucune URL n'est ni ecrite ni exigee
+  if not Options.ClientConfig.Active then
+    MetaClient.BaseUrl := GetBaseUrl;
 end;
 
 function TOpenApiAnalyzer.BuildMetaMethod(Method: TMetaMethod; const Path: string; Operation: TOperation;
@@ -346,6 +348,7 @@ begin
   if MetaMethod.CodeName = '' then
     MetaMethod.Ignore := True;
   BuildMetaMethod(MetaMethod, Path, Operation, HttpMethod);
+  ApplyUrlSplit(MetaMethod, HttpMethod, Path);
   CheckMethodCollision(Service, MetaMethod);
 end;
 

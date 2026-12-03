@@ -15,6 +15,7 @@ uses
 
 function PercentEncode(const S: string): string;
 procedure AppendQueryParam(var Query: string; const Name, Value: string);
+function EncodedQueryLength(const Name, Value: string): Integer;
 function EncodeBase64(const Input: TBytes): string;
 function DecodeBase64(const Input: string): TBytes;
 function DateTimeToISO(const Value: TDateTime): string;
@@ -228,6 +229,12 @@ begin
   if Query <> '' then
     Query := Query + '&';
   Query := Query + PercentEncode(Name) + '=' + PercentEncode(Value);
+end;
+
+// Longueur de `&nom=valeur` une fois encode (decoupage d'URL des clients generes).
+function EncodedQueryLength(const Name, Value: string): Integer;
+begin
+  Result := Length(PercentEncode(Name)) + Length(PercentEncode(Value)) + 2;
 end;
 
 function DateToISO(const Value: TDate): string;

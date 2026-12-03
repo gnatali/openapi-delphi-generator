@@ -70,8 +70,15 @@ type
   public
     Service: string;
     Method: string;
+    /// <summary>Decoupage d'URL (M8c, D31) : parametre de requete tableau, fusion (list ou dictionary), propriete de
+    /// la reponse fusionnee (vide = Message), statuts ignores. Actif si SplitParam est renseigne.</summary>
+    SplitParam: string;
+    SplitMerge: string;
+    SplitProperty: string;
+    SplitStatuses: TArray<Integer>;
     constructor Create;
     destructor Destroy; override;
+    function SplitActive: Boolean;
     function TryParam(const RestName: string; out CodeName: string): Boolean;
     function UnusedParams: TArray<string>;
     property Params: TStringMapping read FParams;
@@ -88,6 +95,7 @@ type
     FParamNaming: TNamingOptions;
     FInterfaceGuids: TStringMapping;
     FAddXmlDoc: Boolean;
+    FMaxUrlLength: Integer;
   public
     constructor Create;
     destructor Destroy; override;
@@ -99,6 +107,8 @@ type
     property SolvingMode: TServiceSolvingMode read FSolvingMode write FSolvingMode;
     property InterfaceGuids: TStringMapping read FInterfaceGuids;
     property AddXmlDoc: Boolean read FAddXmlDoc write FAddXmlDoc;
+    /// <summary>Longueur maximale d'URL des requetes decoupees (M8c, D9) ; 2000 par defaut.</summary>
+    property MaxUrlLength: Integer read FMaxUrlLength write FMaxUrlLength;
     /// <summary>Noms imposes par endpoint, indexes par cle normalisee (D13). Renseigne par le parametrage seulement.</summary>
     property EndpointNames: TObjectDictionary<string, TEndpointNames> read FEndpointNames;
   end;
@@ -170,8 +180,69 @@ type
     property Json: TArray<string> read FJson write FJson;
   end;
 
+  /// <summary>Parametre du constructeur du client (jalon M8a) : nom et type Delphi.</summary>
+  TClientConfigParam = record
+    Name: string;
+    TypeName: string;
+  end;
+
+  /// <summary>Argument passe au constructeur de la classe de configuration : un parametre du client ou un litteral.</summary>
+  TClientConfigArg = record
+    IsParam: Boolean;
+    Value: string;
+  end;
+
+  /// <summary>Classe de configuration du client ecrite a la main (jalon M8a, D28 et D30). Quand elle est declaree, le
+  /// generateur ne produit pas T&lt;Client&gt;Config, n'ecrit ni n'exige aucune URL de base, et le constructeur du
+  /// client prend les parametres declares. Sans classe, rien ne change.</summary>
+  TClientConfigOptions = class
+  private
+    FConfigClass: string;
+    FConfigUnit: string;
+    FIsValide: Boolean;
+  public
+    Params: TArray<TClientConfigParam>;
+    Args: TArray<TClientConfigArg>;
+    function Active: Boolean;
+    property ConfigClass: string read FConfigClass write FConfigClass;
+    property ConfigUnit: string read FConfigUnit write FConfigUnit;
+    /// <summary>Ajoute au client la fonction IsValide (Config.BaseUrl renseignee).</summary>
+    property IsValide: Boolean read FIsValide write FIsValide;
+  end;
+
+  /// <summary>Message du CheckError d'un service (jalon M8b, D30) : exception, texte par statut, texte par defaut.</summary>
+  TCheckErrorEntry = class
+  private
+    FExceptionClass: string;
+    FExceptionUnit: string;
+    FDefaultText: string;
+  public
+    Statuses: TDictionary<Integer, string>;
+    constructor Create;
+    destructor Destroy; override;
+    property ExceptionClass: string read FExceptionClass write FExceptionClass;
+    property ExceptionUnit: string read FExceptionUnit write FExceptionUnit;
+    property DefaultText: string read FDefaultText write FDefaultText;
+  end;
+
+  /// <summary>Tables CheckError par service (nom du service dans le client). Un service sans entree garde celui du runtime.</summary>
+  TCheckErrorOptions = class
+  private
+    FEntries: TObjectDictionary<string, TCheckErrorEntry>;
+    FUsed: TDictionary<string, Boolean>;
+  public
+    constructor Create;
+    destructor Destroy; override;
+    procedure Add(const ServiceName: string; Entry: TCheckErrorEntry);
+    function TryGet(const ServiceName: string; out Entry: TCheckErrorEntry): Boolean;
+    /// <summary>Entrees dont le service n'existe pas dans la sortie (controle E-MAPPING-INUTILE).</summary>
+    function Unused: TArray<string>;
+  end;
+
   TBuilderOptions = class
   private
+    FClientConfig: TClientConfigOptions;
+    FCheckErrors: TCheckErrorOptions;
     FOutput: TOutputOptions;
     FUses: TUsesOptions;
     FUnitNames: TUnitNameOptions;
@@ -192,6 +263,8 @@ type
     property Output: TOutputOptions read FOutput;
     property UsedUnits: TUsesOptions read FUses;
     property DocumentUrl: string read FDocumentUrl write FDocumentUrl;
+    property ClientConfig: TClientConfigOptions read FClientConfig;
+    property CheckErrors: TCheckErrorOptions read FCheckErrors;
     property DtoOptions: TDtoOptions read FDtoOptions;
     property ServiceOptions: TServiceOptions read FServiceOptions;
     property XDataService: Boolean read FXDataService write FXDataService;
@@ -248,6 +321,7 @@ constructor TServiceOptions.Create;
 begin
   inherited Create;
   FEndpointNames := TObjectDictionary<string, TEndpointNames>.Create([doOwnsValues]);
+  FMaxUrlLength := 2000;
   FInterfaceGuids := TStringMapping.Create;
   FMethodNaming := TNamingOptions.Create;
   FInterfaceNaming := TNamingOptions.Create;
@@ -297,6 +371,11 @@ begin
   FUsedParams.Free;
   FParams.Free;
   inherited;
+end;
+
+function TEndpointNames.SplitActive: Boolean;
+begin
+  Result := SplitParam <> '';
 end;
 
 function TEndpointNames.TryParam(const RestName: string; out CodeName: string): Boolean;
@@ -372,11 +451,79 @@ begin
   end;
 end;
 
+{ TClientConfigOptions }
+
+function TClientConfigOptions.Active: Boolean;
+begin
+  Result := FConfigClass <> '';
+end;
+
+{ TCheckErrorEntry }
+
+constructor TCheckErrorEntry.Create;
+begin
+  inherited Create;
+  Statuses := TDictionary<Integer, string>.Create;
+end;
+
+destructor TCheckErrorEntry.Destroy;
+begin
+  Statuses.Free;
+  inherited;
+end;
+
+{ TCheckErrorOptions }
+
+constructor TCheckErrorOptions.Create;
+begin
+  inherited Create;
+  FEntries := TObjectDictionary<string, TCheckErrorEntry>.Create([doOwnsValues]);
+  FUsed := TDictionary<string, Boolean>.Create;
+end;
+
+destructor TCheckErrorOptions.Destroy;
+begin
+  FUsed.Free;
+  FEntries.Free;
+  inherited;
+end;
+
+procedure TCheckErrorOptions.Add(const ServiceName: string; Entry: TCheckErrorEntry);
+begin
+  FEntries.AddOrSetValue(ServiceName, Entry);
+end;
+
+function TCheckErrorOptions.TryGet(const ServiceName: string; out Entry: TCheckErrorEntry): Boolean;
+begin
+  Result := FEntries.TryGetValue(ServiceName, Entry);
+  if Result then
+    FUsed.AddOrSetValue(ServiceName, True);
+end;
+
+function TCheckErrorOptions.Unused: TArray<string>;
+var
+  Key: string;
+  List: TList<string>;
+begin
+  List := TList<string>.Create;
+  try
+    for Key in FEntries.Keys do
+      if not FUsed.ContainsKey(Key) then
+        List.Add(Key);
+    List.Sort;
+    Result := List.ToArray;
+  finally
+    List.Free;
+  end;
+end;
+
 { TBuilderOptions }
 
 constructor TBuilderOptions.Create;
 begin
   inherited Create;
+  FClientConfig := TClientConfigOptions.Create;
+  FCheckErrors := TCheckErrorOptions.Create;
   FDtoOptions := TDtoOptions.Create;
   FServiceOptions := TServiceOptions.Create;
   FUnitNames := TUnitNameOptions.Create;
@@ -387,6 +534,8 @@ end;
 
 destructor TBuilderOptions.Destroy;
 begin
+  FCheckErrors.Free;
+  FClientConfig.Free;
   FUses.Free;
   FOutput.Free;
   FUnitNames.Free;

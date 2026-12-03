@@ -187,7 +187,7 @@ begin
     Check(Code = 'E-PARAM-ILLISIBLE', 'racine non objet : E-PARAM-ILLISIBLE');
 
     // la verification complete est celle de -s
-    // (urlSplit n'est pas encore connu du format v1 et response porte ici un schema qui n'est pas un nom :
+    // (urlSplit est connu depuis M8c mais ici il vaut true, et response porte ici un schema qui n'est pas un nom :
     // l'editeur les garde, -s les refuse)
     Check((not Editor.Validate(TPath.GetTempPath, Msg)) and ((Msg.Code = 'E-CLE-INCONNUE') or (Msg.Code = 'E-PARAM-ILLISIBLE')),
       'cle d''un jalon futur : refusee par la verification complete');

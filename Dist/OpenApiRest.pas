@@ -145,6 +145,8 @@ type
     procedure CheckError(Response: IRestResponse); virtual;
     function CreateConverter: TCustomJsonConverter; virtual;
     function Converter: TCustomJsonConverter;
+    // Longueur de l'URL sans requete (base + chemin + `?`), pour le decoupage d'URL des clients generes
+    function UrlBaseLength(const UrlPath: string): Integer;
   public
     constructor Create(Config: IRestConfig); reintroduce;
     destructor Destroy; override;
@@ -326,6 +328,11 @@ begin
     Config.OnExecuteRequest(Request, Result);
   if not Assigned(Result) then
     Result := Request.Execute;
+end;
+
+function TCustomRestService.UrlBaseLength(const UrlPath: string): Integer;
+begin
+  Result := Length(SanitizedBaseUrl) + Length(UrlPath) + 1;
 end;
 
 function TCustomRestService.SanitizedBaseUrl: string;

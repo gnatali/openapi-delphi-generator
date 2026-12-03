@@ -211,6 +211,17 @@ type
     property Description: string read FDescription write FDescription;
   end;
 
+  /// <summary>Decoupage d'URL d'une methode (M8c, D31) : parametre tableau a repartir en lots, propriete de la reponse
+  /// ou les lots sont fusionnes (liste ou dictionnaire), statuts consideres comme "aucun resultat", longueur maximale.</summary>
+  TMetaUrlSplit = class
+  public
+    Param: TMetaParam;
+    Prop: TMetaProperty;
+    IsDictionary: Boolean;
+    Statuses: TArray<Integer>;
+    MaxLength: Integer;
+  end;
+
   TMetaMethod = class
   private
     FCodeName: string;
@@ -223,6 +234,7 @@ type
     FConsumes: string;
     FRemarks: string;
     FSummary: string;
+    FUrlSplit: TMetaUrlSplit;
   public
     constructor Create;
     destructor Destroy; override;
@@ -237,6 +249,8 @@ type
     property Produces: string read FProduces write FProduces;
     property Summary: string read FSummary write FSummary;
     property Remarks: string read FRemarks write FRemarks;
+    /// <summary>Decoupage d'URL declare pour cette methode (nil : aucun). Possede par la methode.</summary>
+    property UrlSplit: TMetaUrlSplit read FUrlSplit write FUrlSplit;
   end;
 
   TMetaService = class
@@ -561,6 +575,7 @@ end;
 
 destructor TMetaMethod.Destroy;
 begin
+  FUrlSplit.Free;
   FParams.Free;
   inherited;
 end;

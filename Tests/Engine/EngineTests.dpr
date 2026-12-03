@@ -40,6 +40,8 @@ uses
   NameTests in 'NameTests.pas',
   BootstrapTests in 'BootstrapTests.pas',
   ShapeTests in 'ShapeTests.pas',
+  ClientTests in 'ClientTests.pas',
+  SplitTests in 'SplitTests.pas',
   OpenApiGui.Session in '..\..\Gui\OpenApiGui.Session.pas',
   SessionTests in 'SessionTests.pas',
   OutputTests in 'OutputTests.pas';
@@ -193,6 +195,8 @@ begin
   RunNameTests;
   RunBootstrapTests;
   RunShapeTests;
+  RunClientTests;
+  RunSplitTests;
     RunSessionTests;
     RunOutputTests;
   except

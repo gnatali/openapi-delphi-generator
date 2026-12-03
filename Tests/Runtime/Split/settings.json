@@ -1,0 +1,4 @@
+{"version":1,"swagger":"spec.json","options":{"ClientName":"Split","ServiceOptions":{"SolvingMode":"MultipleClientsFromFirstTagAndOperationId","InterfaceGuids":{"IItemsService":"{5B0F1A10-0901-4C2A-9D11-A1B2C3D4E5FF}"}}},
+"targets":[{"name":"T","outputDir":"out","maxUrlLength":300,"endpoints":[
+ {"key":"GET /items/detail","urlSplit":{"param":"codes","merge":"list","ignoreStatus":[404,500]}},
+ {"key":"GET /items/names","urlSplit":{"param":"codes","merge":"dictionary"}}]}]}

@@ -297,6 +297,8 @@ begin
   CheckTable(Options.ServiceOptions.MethodNaming, 'method');
   CheckTable(Options.ServiceOptions.ParamNaming, 'param');
   CheckTable(Options.DtoOptions.ClassNaming, 'schema');
+  for Name in Options.CheckErrors.Unused do
+    Report(Format('checkError: the service "%s" does not exist in the generated client', [Name]), '', 'checkError.' + Name);
   for Name in Options.DtoOptions.KeyTypes.UnusedRequired do
     Report(Format('keyTypes: the entry "%s" is never used by the generated code', [Name]), '', 'keyTypes.' + Name);
   for Pair in Options.ServiceOptions.EndpointNames do

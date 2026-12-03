@@ -1,0 +1,13 @@
+{"openapi":"3.0.3","info":{"title":"t","version":"1"},"servers":[{"url":"http://localhost:9/api"}],
+"paths":{
+"/items/detail":{"get":{"tags":["items"],"operationId":"detail","parameters":[
+ {"name":"codes","in":"query","required":true,"schema":{"type":"array","items":{"type":"string"}}},
+ {"name":"catalog","in":"query","schema":{"type":"string"}}],
+ "responses":{"200":{"description":"ok","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Detail"}}}}}}},
+"/items/names":{"get":{"tags":["items"],"operationId":"names","parameters":[
+ {"name":"codes","in":"query","schema":{"type":"array","items":{"type":"string"}}}],
+ "responses":{"200":{"description":"ok","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Names"}}}}}}}},
+"components":{"schemas":{
+ "Detail":{"type":"object","properties":{"Message":{"type":"array","items":{"$ref":"#/components/schemas/Item"}}}},
+ "Item":{"type":"object","properties":{"code":{"type":"string"},"label":{"type":"string"}}},
+ "Names":{"type":"object","properties":{"Message":{"type":"object","additionalProperties":{"type":"array","items":{"$ref":"#/components/schemas/Item"}}}}}}}}

@@ -11,9 +11,17 @@ unit OpenApiGen.Settings;
                    "interfaceGuids": { "IStoreService": "{GUID}" },
                    "names": { "service": {}, "method": {}, "param": {}, "schema": {} },
                    "keyTypes": { "Schema.property": "Integer" },
+                   "clientConfig": { "class": "TMyConfig", "unit": "My.Config", "isValide": true,
+                                     "constructorParams": [ { "name": "pURL", "type": "String" } ],
+                                     "args": [ { "param": "pURL" }, { "literal": "text" } ] },
+                   "checkError": { "Service": { "exception": "EMyError", "unit": "My.Types",
+                                                "statuses": { "502": "text" }, "default": "text" } },
+                   "maxUrlLength": 2000,
                    "responseFragments": [ "fragment.json" ], "schemaReplacements": [ "Name" ],
                    "endpoints": "all" | [ { "key": "GET /pets/{id}", "service": "S", "method": "M", "params": { "rest_name": "Nom" },
-                                              "response": { "schema": "Name", "mode": "replace|enrich" } } ] } ] }
+                                              "response": { "schema": "Name", "mode": "replace|enrich" },
+                                              "urlSplit": { "param": "rest_name", "merge": "list|dictionary", "property": "Message",
+                                                            "ignoreStatus": [ 404 ] } } ] } ] }
   Les chemins sont relatifs au dossier du fichier de parametrage. *)
 
 interface
@@ -31,12 +39,35 @@ type
     Value: string;
   end;
 
+  TStatusText = record
+    Code: Integer;
+    Text: string;
+  end;
+
+  /// <summary>CheckError d'un service (M8b) : exception, unite, texte par statut, texte par defaut.</summary>
+  TCheckErrorSetting = record
+    Service: string;
+    ExceptionClass: string;
+    UnitName: string;
+    DefaultText: string;
+    Statuses: TArray<TStatusText>;
+  end;
+
   /// <summary>Noms imposes a un endpoint (M6b) : service, methode, parametres (nom REST -> nom Delphi).</summary>
   TEndpointNameSettings = record
     Key: string;
     Service: string;
     Method: string;
     Params: TArray<TNamePair>;
+  end;
+
+  /// <summary>Decoupage d'URL d'un endpoint (M8c, D31).</summary>
+  TUrlSplitSetting = record
+    Key: string;
+    Param: string;
+    Merge: string;
+    PropName: string;
+    Statuses: TArray<Integer>;
   end;
 
   TTargetSettings = class
@@ -72,7 +103,19 @@ type
     NamesSchema: TArray<TNamePair>;
     /// <summary>Type des cles des dictionnaires (M7, D32) : "Schema.propriete" ou nom du dictionnaire -> String ou Integer.</summary>
     KeyTypes: TArray<TNamePair>;
+    /// <summary>Classe de configuration du client ecrite a la main (M8a) ; HasClientConfig faux : rien de declare.</summary>
+    HasClientConfig: Boolean;
+    ClientConfigClass: string;
+    ClientConfigUnit: string;
+    ClientConfigIsValide: Boolean;
+    ClientConfigParams: TArray<TClientConfigParam>;
+    ClientConfigArgs: TArray<TClientConfigArg>;
+    /// <summary>CheckError par service (M8b).</summary>
+    CheckErrors: TArray<TCheckErrorSetting>;
     EndpointNames: TArray<TEndpointNameSettings>;
+    /// <summary>Longueur maximale d'URL des requetes decoupees (M8c) ; 0 = valeur par defaut des options.</summary>
+    MaxUrlLength: Integer;
+    UrlSplits: TArray<TUrlSplitSetting>;
     constructor Create;
     destructor Destroy; override;
     property InterfaceGuids: TStringMapping read FInterfaceGuids;
@@ -152,6 +195,10 @@ var
   Item: TNamePair;
   EndpointItem: TEndpointNameSettings;
   Names: TEndpointNames;
+  CheckSetting: TCheckErrorSetting;
+  CheckEntry: TCheckErrorEntry;
+  StatusItem: TStatusText;
+  SplitItem: TUrlSplitSetting;
 begin
   Result := TBuilderOptions.Create;
   try
@@ -185,6 +232,24 @@ begin
       Result.DtoOptions.ClassNaming.Require(Item.Name, Item.Value);
     for Item in Target.KeyTypes do
       Result.DtoOptions.KeyTypes.Require(Item.Name, Item.Value);
+    if Target.HasClientConfig then
+    begin
+      Result.ClientConfig.ConfigClass := Target.ClientConfigClass;
+      Result.ClientConfig.ConfigUnit := Target.ClientConfigUnit;
+      Result.ClientConfig.IsValide := Target.ClientConfigIsValide;
+      Result.ClientConfig.Params := Target.ClientConfigParams;
+      Result.ClientConfig.Args := Target.ClientConfigArgs;
+    end;
+    for CheckSetting in Target.CheckErrors do
+    begin
+      CheckEntry := TCheckErrorEntry.Create;
+      Result.CheckErrors.Add(CheckSetting.Service, CheckEntry);
+      CheckEntry.ExceptionClass := CheckSetting.ExceptionClass;
+      CheckEntry.ExceptionUnit := CheckSetting.UnitName;
+      CheckEntry.DefaultText := CheckSetting.DefaultText;
+      for StatusItem in CheckSetting.Statuses do
+        CheckEntry.Statuses.AddOrSetValue(StatusItem.Code, StatusItem.Text);
+    end;
     for EndpointItem in Target.EndpointNames do
     begin
       Names := TEndpointNames.Create;
@@ -193,6 +258,20 @@ begin
       Names.Method := EndpointItem.Method;
       for Item in EndpointItem.Params do
         Names.Params.AddOrSetValue(Item.Name, Item.Value);
+    end;
+    if Target.MaxUrlLength > 0 then
+      Result.ServiceOptions.MaxUrlLength := Target.MaxUrlLength;
+    for SplitItem in Target.UrlSplits do
+    begin
+      if not Result.ServiceOptions.EndpointNames.TryGetValue(SplitItem.Key, Names) then
+      begin
+        Names := TEndpointNames.Create;
+        Result.ServiceOptions.EndpointNames.Add(SplitItem.Key, Names);
+      end;
+      Names.SplitParam := SplitItem.Param;
+      Names.SplitMerge := SplitItem.Merge;
+      Names.SplitProperty := SplitItem.PropName;
+      Names.SplitStatuses := SplitItem.Statuses;
     end;
   except
     Result.Free;
@@ -308,6 +387,164 @@ begin
   end;
 end;
 
+function IsDottedIdent(const Text: string): Boolean;
+var
+  Part: string;
+begin
+  Result := Text <> '';
+  for Part in Text.Split(['.']) do
+    if not IsValidIdent(Part) then
+      Exit(False);
+end;
+
+// clientConfig (M8a) : { class, unit, constructorParams: [{name, type}], args: [{param}|{literal}], isValide }
+procedure ReadClientConfig(Target: TTargetSettings; Value: TJSONValue; const Path: string);
+var
+  Obj, Item: TJSONObject;
+  Arr: TJSONArray;
+  I, J: Integer;
+  ItemPath, Name: string;
+  Params: TList<TClientConfigParam>;
+  Args: TList<TClientConfigArg>;
+  Param: TClientConfigParam;
+  Arg: TClientConfigArg;
+  Declared: Boolean;
+begin
+  Obj := AsObject(Value, Path);
+  CheckKeys(Obj, Path, ['class', 'unit', 'constructorParams', 'args', 'isValide']);
+  Target.ClientConfigClass := GetString(Obj, Path, 'class', True);
+  if not IsDottedIdent(Target.ClientConfigClass) then
+    Fail('E-PARAM-ILLISIBLE', Format('"%s" is not a class name', [Join(Path, 'class')]), Join(Path, 'class'));
+  Target.ClientConfigUnit := GetString(Obj, Path, 'unit', False);
+  if (Target.ClientConfigUnit <> '') and not IsDottedIdent(Target.ClientConfigUnit) then
+    Fail('E-PARAM-ILLISIBLE', Format('"%s" is not a unit name', [Join(Path, 'unit')]), Join(Path, 'unit'));
+  Target.ClientConfigIsValide := False;
+  if Obj.GetValue('isValide') <> nil then
+  begin
+    if not (Obj.GetValue('isValide') is TJSONBool) then
+      Fail('E-PARAM-ILLISIBLE', Format('"%s" must be true or false', [Join(Path, 'isValide')]), Join(Path, 'isValide'));
+    Target.ClientConfigIsValide := TJSONBool(Obj.GetValue('isValide')).AsBoolean;
+  end;
+
+  Params := TList<TClientConfigParam>.Create;
+  Args := TList<TClientConfigArg>.Create;
+  try
+    if Obj.GetValue('constructorParams') <> nil then
+    begin
+      if not (Obj.GetValue('constructorParams') is TJSONArray) then
+        Fail('E-PARAM-ILLISIBLE', Format('"%s" must be an array', [Join(Path, 'constructorParams')]), Join(Path, 'constructorParams'));
+      Arr := TJSONArray(Obj.GetValue('constructorParams'));
+      for I := 0 to Arr.Count - 1 do
+      begin
+        ItemPath := Format('%s[%d]', [Join(Path, 'constructorParams'), I]);
+        Item := AsObject(Arr.Items[I], ItemPath);
+        CheckKeys(Item, ItemPath, ['name', 'type']);
+        Param.Name := GetString(Item, ItemPath, 'name', True);
+        Param.TypeName := GetString(Item, ItemPath, 'type', True);
+        if not IsValidIdent(Param.Name) then
+          Fail('E-PARAM-ILLISIBLE', Format('"%s": "%s" is not an identifier', [Join(ItemPath, 'name'), Param.Name]), Join(ItemPath, 'name'));
+        for J := 0 to Params.Count - 1 do
+          if SameText(Params[J].Name, Param.Name) then
+            Fail('E-PARAM-ILLISIBLE', Format('"%s": the parameter "%s" is declared twice', [Join(ItemPath, 'name'), Param.Name]), Join(ItemPath, 'name'));
+        Params.Add(Param);
+      end;
+    end;
+    if Obj.GetValue('args') <> nil then
+    begin
+      if not (Obj.GetValue('args') is TJSONArray) then
+        Fail('E-PARAM-ILLISIBLE', Format('"%s" must be an array', [Join(Path, 'args')]), Join(Path, 'args'));
+      Arr := TJSONArray(Obj.GetValue('args'));
+      for I := 0 to Arr.Count - 1 do
+      begin
+        ItemPath := Format('%s[%d]', [Join(Path, 'args'), I]);
+        Item := AsObject(Arr.Items[I], ItemPath);
+        CheckKeys(Item, ItemPath, ['param', 'literal']);
+        if (Item.GetValue('param') <> nil) = (Item.GetValue('literal') <> nil) then
+          Fail('E-PARAM-ILLISIBLE', Format('"%s" must have exactly one of "param" and "literal"', [ItemPath]), ItemPath);
+        if Item.GetValue('param') <> nil then
+        begin
+          Name := GetString(Item, ItemPath, 'param', True);
+          Declared := False;
+          for J := 0 to Params.Count - 1 do
+            if SameText(Params[J].Name, Name) then
+              Declared := True;
+          if not Declared then
+            Fail('E-PARAM-ILLISIBLE', Format('"%s": "%s" is not a declared constructor parameter', [Join(ItemPath, 'param'), Name]), Join(ItemPath, 'param'));
+          Arg.IsParam := True;
+        end
+        else
+        begin
+          Name := GetString(Item, ItemPath, 'literal', False);
+          Arg.IsParam := False;
+        end;
+        Arg.Value := Name;
+        Args.Add(Arg);
+      end;
+    end;
+    Target.ClientConfigParams := Params.ToArray;
+    Target.ClientConfigArgs := Args.ToArray;
+    Target.HasClientConfig := True;
+  finally
+    Args.Free;
+    Params.Free;
+  end;
+end;
+
+// checkError (M8b) : { "Service": { exception, unit, statuses: {"502": "texte"}, default } }
+procedure ReadCheckError(Target: TTargetSettings; Value: TJSONValue; const Path: string);
+var
+  Table, Entry, Statuses: TJSONObject;
+  I, J, Code: Integer;
+  ItemPath, StatusPath: string;
+  List: TList<TCheckErrorSetting>;
+  Setting: TCheckErrorSetting;
+  Codes: TList<TStatusText>;
+  Status: TStatusText;
+begin
+  Table := AsObject(Value, Path);
+  List := TList<TCheckErrorSetting>.Create;
+  Codes := TList<TStatusText>.Create;
+  try
+    for I := 0 to Table.Count - 1 do
+    begin
+      ItemPath := Join(Path, Table.Pairs[I].JsonString.Value);
+      Entry := AsObject(Table.Pairs[I].JsonValue, ItemPath);
+      CheckKeys(Entry, ItemPath, ['exception', 'unit', 'statuses', 'default']);
+      Setting := Default(TCheckErrorSetting);
+      Setting.Service := Table.Pairs[I].JsonString.Value;
+      Setting.ExceptionClass := GetString(Entry, ItemPath, 'exception', True);
+      if not IsDottedIdent(Setting.ExceptionClass) then
+        Fail('E-PARAM-ILLISIBLE', Format('"%s" is not a class name', [Join(ItemPath, 'exception')]), Join(ItemPath, 'exception'));
+      Setting.UnitName := GetString(Entry, ItemPath, 'unit', False);
+      if (Setting.UnitName <> '') and not IsDottedIdent(Setting.UnitName) then
+        Fail('E-PARAM-ILLISIBLE', Format('"%s" is not a unit name', [Join(ItemPath, 'unit')]), Join(ItemPath, 'unit'));
+      Setting.DefaultText := GetString(Entry, ItemPath, 'default', False);
+      Codes.Clear;
+      if Entry.GetValue('statuses') <> nil then
+      begin
+        Statuses := AsObject(Entry.GetValue('statuses'), Join(ItemPath, 'statuses'));
+        for J := 0 to Statuses.Count - 1 do
+        begin
+          StatusPath := Join(Join(ItemPath, 'statuses'), Statuses.Pairs[J].JsonString.Value);
+          if (not TryStrToInt(Statuses.Pairs[J].JsonString.Value, Code)) or (Code < 100) or (Code > 599) then
+            Fail('E-PARAM-ILLISIBLE', Format('"%s" is not an HTTP status code', [StatusPath]), StatusPath);
+          if (not (Statuses.Pairs[J].JsonValue is TJSONString)) or (Statuses.Pairs[J].JsonValue is TJSONNumber) then
+            Fail('E-PARAM-ILLISIBLE', Format('"%s" must be a string', [StatusPath]), StatusPath);
+          Status.Code := Code;
+          Status.Text := TJSONString(Statuses.Pairs[J].JsonValue).Value;
+          Codes.Add(Status);
+        end;
+      end;
+      Setting.Statuses := Codes.ToArray;
+      List.Add(Setting);
+    end;
+    Target.CheckErrors := List.ToArray;
+  finally
+    Codes.Free;
+    List.Free;
+  end;
+end;
+
 procedure ReadResponse(Value: TJSONValue; const Path: string; out Adaptation: TResponseAdaptation);
 var
   Obj: TJSONObject;
@@ -326,6 +563,49 @@ begin
     Fail('E-CLE-INCONNUE', Format('Unknown mode "%s" (expected "replace" or "enrich")', [Mode]), Join(Path, 'mode'));
 end;
 
+// urlSplit (M8c, D31) : { "param": "skusCode", "merge": "list"|"dictionary", "property": "Message", "ignoreStatus": [404, 500] }
+procedure ReadUrlSplit(Value: TJSONValue; const Path: string; const Key: string; out Split: TUrlSplitSetting);
+var
+  Obj: TJSONObject;
+  Codes: TList<Integer>;
+  Item: TJSONValue;
+  I, Code: Integer;
+  ItemPath: string;
+begin
+  Split := Default(TUrlSplitSetting);
+  Obj := AsObject(Value, Path);
+  CheckKeys(Obj, Path, ['param', 'merge', 'property', 'ignoreStatus']);
+  Split.Key := Key;
+  Split.Param := GetString(Obj, Path, 'param', True);
+  Split.Merge := GetString(Obj, Path, 'merge', True);
+  if (Split.Merge <> 'list') and (Split.Merge <> 'dictionary') then
+    Fail('E-PARAM-ILLISIBLE', Format('"%s" must be "list" or "dictionary"', [Join(Path, 'merge')]), Join(Path, 'merge'));
+  Split.PropName := GetString(Obj, Path, 'property', False);
+  if (Split.PropName <> '') and not IsDottedIdent(Split.PropName) then
+    Fail('E-PARAM-ILLISIBLE', Format('"%s" is not a property name', [Join(Path, 'property')]), Join(Path, 'property'));
+  if Obj.GetValue('ignoreStatus') <> nil then
+  begin
+    if not (Obj.GetValue('ignoreStatus') is TJSONArray) then
+      Fail('E-PARAM-ILLISIBLE', Format('"%s" must be an array of HTTP status codes', [Join(Path, 'ignoreStatus')]), Join(Path, 'ignoreStatus'));
+    Codes := TList<Integer>.Create;
+    try
+      for I := 0 to TJSONArray(Obj.GetValue('ignoreStatus')).Count - 1 do
+      begin
+        Item := TJSONArray(Obj.GetValue('ignoreStatus')).Items[I];
+        ItemPath := Format('%s[%d]', [Join(Path, 'ignoreStatus'), I]);
+        if (not (Item is TJSONNumber)) or (TJSONNumber(Item).AsInt < 100) or (TJSONNumber(Item).AsInt > 599) then
+          Fail('E-PARAM-ILLISIBLE', Format('"%s" is not an HTTP status code', [ItemPath]), ItemPath);
+        Code := TJSONNumber(Item).AsInt;
+        if not Codes.Contains(Code) then
+          Codes.Add(Code);
+      end;
+      Split.Statuses := Codes.ToArray;
+    finally
+      Codes.Free;
+    end;
+  end;
+end;
+
 procedure ReadEndpoints(Target: TTargetSettings; Value: TJSONValue; const Path: string);
 var
   Arr: TJSONArray;
@@ -340,6 +620,8 @@ var
   Adaptation: TResponseAdaptation;
   NameSettings: TEndpointNameSettings;
   NameList: TList<TEndpointNameSettings>;
+  SplitList: TList<TUrlSplitSetting>;
+  Split: TUrlSplitSetting;
 begin
   Target.SelectAll := False;
   if Value = nil then
@@ -358,6 +640,7 @@ begin
   Keys := TList<string>.Create;
   Adaptations := TList<TResponseAdaptation>.Create;
   NameList := TList<TEndpointNameSettings>.Create;
+  SplitList := TList<TUrlSplitSetting>.Create;
   Seen := TDictionary<string, string>.Create;
   Logical := TDictionary<string, string>.Create;
   try
@@ -365,7 +648,7 @@ begin
     begin
       ItemPath := Format('%s[%d]', [Path, I]);
       Entry := AsObject(Arr.Items[I], ItemPath);
-      CheckKeys(Entry, ItemPath, ['key', 'response', 'service', 'method', 'params']);
+      CheckKeys(Entry, ItemPath, ['key', 'response', 'service', 'method', 'params', 'urlSplit']);
       Key := GetString(Entry, ItemPath, 'key', True);
       if not TryNormalizeKey(Key, Normalized) then
         Fail('E-PARAM-ILLISIBLE', Format('"%s": "%s" is not of the form "METHOD /path"', [Join(ItemPath, 'key'), Key]), Join(ItemPath, 'key'));
@@ -386,6 +669,11 @@ begin
       NameSettings.Params := GetNameTable(Entry, ItemPath, 'params');
       if (NameSettings.Service <> '') or (NameSettings.Method <> '') or (Length(NameSettings.Params) > 0) then
         NameList.Add(NameSettings);
+      if Entry.GetValue('urlSplit') <> nil then
+      begin
+        ReadUrlSplit(Entry.GetValue('urlSplit'), Join(ItemPath, 'urlSplit'), Normalized, Split);
+        SplitList.Add(Split);
+      end;
       if Entry.GetValue('response') <> nil then
       begin
         ReadResponse(Entry.GetValue('response'), Join(ItemPath, 'response'), Adaptation);
@@ -396,7 +684,9 @@ begin
     Target.Keys := Keys.ToArray;
     Target.Responses := Adaptations.ToArray;
     Target.EndpointNames := NameList.ToArray;
+    Target.UrlSplits := SplitList.ToArray;
   finally
+    SplitList.Free;
     NameList.Free;
     Adaptations.Free;
     Logical.Free;
@@ -411,7 +701,7 @@ var
   I: Integer;
   GuidPath: string;
 begin
-  CheckKeys(Obj, Path, ['name', 'outputDir', 'units', 'output', 'uses', 'interfaceGuids', 'responseFragments', 'schemaReplacements', 'names', 'keyTypes', 'endpoints']);
+  CheckKeys(Obj, Path, ['name', 'outputDir', 'units', 'output', 'uses', 'interfaceGuids', 'responseFragments', 'schemaReplacements', 'names', 'keyTypes', 'clientConfig', 'checkError', 'maxUrlLength', 'endpoints']);
   Target.Name := GetString(Obj, Path, 'name', True);
   Target.OutputDir := GetString(Obj, Path, 'outputDir', True);
 
@@ -474,6 +764,17 @@ begin
   end;
 
   Target.KeyTypes := GetNameTable(Obj, Path, 'keyTypes');
+  if Obj.GetValue('maxUrlLength') <> nil then
+  begin
+    if (not (Obj.GetValue('maxUrlLength') is TJSONNumber)) or (TJSONNumber(Obj.GetValue('maxUrlLength')).AsInt < 256) or
+      (TJSONNumber(Obj.GetValue('maxUrlLength')).AsInt > 65535) then
+      Fail('E-PARAM-ILLISIBLE', Format('"%s" must be an integer between 256 and 65535', [Join(Path, 'maxUrlLength')]), Join(Path, 'maxUrlLength'));
+    Target.MaxUrlLength := TJSONNumber(Obj.GetValue('maxUrlLength')).AsInt;
+  end;
+  if Obj.GetValue('clientConfig') <> nil then
+    ReadClientConfig(Target, Obj.GetValue('clientConfig'), Join(Path, 'clientConfig'));
+  if Obj.GetValue('checkError') <> nil then
+    ReadCheckError(Target, Obj.GetValue('checkError'), Join(Path, 'checkError'));
   Target.ResponseFragments := GetStringList(Obj, Path, 'responseFragments');
   Target.SchemaReplacements := GetStringList(Obj, Path, 'schemaReplacements');
 
