@@ -106,11 +106,20 @@ type
     FHelpRequested: Boolean;
     FSettingsFile: string;
     FCheckOnly: Boolean;
+    FBootstrapFile: string;
+    FTargetName: string;
+    FApply: Boolean;
   public
     /// <summary>Mode parametrage (-s) : fichier de parametrage ; vide = mode historique (-i -o ...).</summary>
     property SettingsFile: string read FSettingsFile write FSettingsFile;
     /// <summary>Mode parametrage : comparer sans ecrire (-check).</summary>
     property CheckOnly: Boolean read FCheckOnly write FCheckOnly;
+    /// <summary>Amorcage (-bootstrap) : swagger edite a la main a comparer a la cible ; vide = pas d'amorcage.</summary>
+    property BootstrapFile: string read FBootstrapFile write FBootstrapFile;
+    /// <summary>Amorcage : cible a amorcer (-target) ; vide = l'unique cible.</summary>
+    property TargetName: string read FTargetName write FTargetName;
+    /// <summary>Amorcage : ecrire les ajouts (-apply) au lieu d'un simple rapport.</summary>
+    property Apply: Boolean read FApply write FApply;
     property InputDocument: string read FInputDocument write FInputDocument;
     property OutputFolder: string read FOutputFolder write FOutputFolder;
     /// <summary>Vrai lorsque l'aide a ete demandee sur la ligne de commande.</summary>

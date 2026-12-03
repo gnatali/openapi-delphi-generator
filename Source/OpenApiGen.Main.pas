@@ -73,6 +73,28 @@ begin
   ExitCode := Response.ExitCode;
 end;
 
+// Amorcage des noms et du fragment (D29) : rapport sur la sortie standard, messages sur la sortie d'erreur, codes 0/2
+procedure RunBootstrapCommand(const GenOptions: TGeneratorOptions);
+var
+  Logger: TConsoleLogger;
+  LoggerRef: ILogger;
+  Request: TBootstrapRequest;
+  Response: TBootstrapResult;
+begin
+  Logger := TConsoleLogger.Create;
+  LoggerRef := Logger;
+  Logger.StructuredOutput := True;
+  Request := Default(TBootstrapRequest);
+  Request.SettingsFile := GenOptions.SettingsFile;
+  Request.TargetName := GenOptions.TargetName;
+  Request.EditedFile := GenOptions.BootstrapFile;
+  Request.Apply := GenOptions.Apply;
+  Request.Logger := LoggerRef;
+  Response := RunBootstrap(Request);
+  Write(Response.Report);
+  ExitCode := Response.ExitCode;
+end;
+
 // Vrai si la ligne de commande contient l'option -s / --settings (avant l'analyse complete)
 function HasSettingsArgument: Boolean;
 var
@@ -115,6 +137,9 @@ begin
       if GenOptions.SettingsFile <> '' then
       begin
         // Mode parametrage : 2 pour une ligne de commande invalide (E-ARGS)
+        if Parsed and (GenOptions.BootstrapFile <> '') then
+          RunBootstrapCommand(GenOptions)
+        else
         if Parsed then
           RunSettings(GenOptions.SettingsFile, GenOptions.CheckOnly)
         else

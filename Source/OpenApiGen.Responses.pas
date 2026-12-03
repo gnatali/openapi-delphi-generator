@@ -53,6 +53,16 @@ type
 /// E-MAPPING-INUTILE. Emet W-REPONSE-DERIVE et W-FRAGMENT-ORPHELIN sur le logger courant.</summary>
 procedure ApplyAdaptation(Root: TJSONObject; const Adaptation: TAdaptation);
 
+/// <summary>Structure d'un schema (D12) : ensemble (nom, type) des proprietes a plat, sans required ni
+/// nullabilite ; les $ref sont resolus dans Root. Sert a comparer deux schemas (amorcage, M6c).</summary>
+function SchemaStructure(Root: TJSONObject; Schema: TJSONValue): string;
+
+/// <summary>Schema de la premiere reponse 2xx JSON d'une operation (nil si aucun).</summary>
+function ResponseSchemaOf(Root, Operation: TJSONObject): TJSONValue;
+
+/// <summary>Nom du schema cible d'un $ref "#/components/schemas/X" ('' si ce n'est pas un tel $ref).</summary>
+function SchemaRefName(Value: TJSONValue): string;
+
 implementation
 
 uses
@@ -70,7 +80,7 @@ end;
 
 type
   TAdapter = class
-  strict private
+  public
     FRoot: TJSONObject;
     FSchemas: TJSONObject;
     FFragSchemas: TDictionary<string, TJSONObject>;
@@ -790,6 +800,42 @@ begin
     ApplyResponse(Item);
   FCurrentKey := '';
   WarnOrphans;
+end;
+
+function SchemaRefName(Value: TJSONValue): string;
+begin
+  Result := RefName(Value);
+end;
+
+function SchemaStructure(Root: TJSONObject; Schema: TJSONValue): string;
+var
+  Adapter: TAdapter;
+begin
+  Result := '';
+  if not (Schema is TJSONObject) then
+    Exit;
+  Adapter := TAdapter.Create(Root);
+  try
+    Result := Adapter.Structure(TJSONObject(Schema), False);
+  finally
+    Adapter.Free;
+  end;
+end;
+
+function ResponseSchemaOf(Root, Operation: TJSONObject): TJSONValue;
+var
+  Adapter: TAdapter;
+  Media: TJSONObject;
+begin
+  Result := nil;
+  Adapter := TAdapter.Create(Root);
+  try
+    Media := Adapter.FindResponseMedia(Operation);
+    if Media <> nil then
+      Result := Media.GetValue('schema');
+  finally
+    Adapter.Free;
+  end;
 end;
 
 procedure ApplyAdaptation(Root: TJSONObject; const Adaptation: TAdaptation);

@@ -49,15 +49,44 @@ type
 
 function RunProject(const Request: TProjectRequest): TProjectResult;
 
+type
+  /// <summary>Amorcage des noms et du fragment (D29, M6c) : compare la cible au swagger edite.</summary>
+  TBootstrapRequest = record
+    SettingsFile: string;
+    /// <summary>Cible a amorcer ; vide : l'unique cible du fichier.</summary>
+    TargetName: string;
+    /// <summary>Swagger edite a la main (OpenAPI 3.x).</summary>
+    EditedFile: string;
+    /// <summary>Ecrit dans le parametrage et le fragment (seulement les cles absentes) ; sinon, simple rapport.</summary>
+    Apply: Boolean;
+    Reader: IDocumentReader;
+    Logger: ILogger;
+  end;
+
+  TBootstrapResult = record
+    /// <summary>0 reussi, 2 erreur.</summary>
+    ExitCode: Integer;
+    /// <summary>Une ligne par ajout ("+"), par valeur existante differente conservee ("!") ou endpoint sans
+    /// equivalent ("?"), puis le nombre de changements.</summary>
+    Report: string;
+    /// <summary>Nombre d'ajouts proposes (ou ecrits avec Apply).</summary>
+    Changes: Integer;
+    Messages: TArray<TLogMessage>;
+  end;
+
+function RunBootstrap(const Request: TBootstrapRequest): TBootstrapResult;
+
 function FileStatusText(Status: TFileStatus): string;
 
 implementation
 
 uses
-  System.Classes, System.IOUtils, System.Generics.Collections,
+  System.Classes, System.IOUtils, System.JSON, System.Generics.Collections,
   OpenApiGen.Options,
   OpenApiGen.Output,
   OpenApiGen.Responses,
+  OpenApiGen.Bootstrap,
+  OpenApiGen.SettingsEditor,
   OpenApiGen.Settings;
 
 function FileStatusText(Status: TFileStatus): string;
@@ -284,6 +313,330 @@ begin
     Result.ExitCode := 1
   else
     Result.ExitCode := 0;
+end;
+
+{ Amorcage (M6c) }
+
+function FindPair(const Pairs: TArray<TNamePair>; const Name: string; out Value: string): Boolean;
+var
+  Item: TNamePair;
+begin
+  for Item in Pairs do
+    if Item.Name = Name then
+    begin
+      Value := Item.Value;
+      Exit(True);
+    end;
+  Value := '';
+  Result := False;
+end;
+
+function ReadJsonObject(Reader: IDocumentReader; const Source, What: string): TJSONObject;
+var
+  BaseUrl, Text: string;
+  Value: TJSONValue;
+begin
+  try
+    Text := Reader.Read(Source, BaseUrl);
+  except
+    on E: Exception do
+      raise EGeneratorError.Create('E-SWAGGER-ILLISIBLE', Format('Cannot read the %s document "%s": %s', [What, Source, E.Message]));
+  end;
+  try
+    Value := TJSONObject.ParseJSONValue(Text.TrimLeft([#$FEFF]), True, True);
+  except
+    on E: Exception do
+      raise EGeneratorError.Create('E-SWAGGER-ILLISIBLE', Format('The %s document "%s" is not valid JSON: %s', [What, Source, E.Message]));
+  end;
+  if not (Value is TJSONObject) then
+  begin
+    Value.Free;
+    raise EGeneratorError.Create('E-SWAGGER-ILLISIBLE', Format('The %s document "%s" is not a JSON object', [What, Source]));
+  end;
+  Result := TJSONObject(Value);
+end;
+
+function RunBootstrap(const Request: TBootstrapRequest): TBootstrapResult;
+var
+  Collector: TCollectingLogger;
+  Logger: ILogger;
+  Reader: IDocumentReader;
+  Editor: TSettingsEditor;
+  Settings: TSettings;
+  Target: TTargetSettings;
+  Options: TBuilderOptions;
+  Merged, Edited, FragmentDoc: TJSONObject;
+  Proposal: TBootstrapProposal;
+  Lines: TStringList;
+  Index, I, K: Integer;
+  Changes: Integer;
+  FragmentName, FragmentPath, Existing, Wanted, Name: string;
+  Msg: TLogMessage;
+  Item: TNamePair;
+  Entry: TBootstrapEndpoint;
+  Names: TEndpointNameSettings;
+  Adaptation: TResponseAdaptation;
+  HasNames, HasResponse, FragmentChanged: Boolean;
+  FragSchemas: TJSONObject;
+  Components: TJSONValue;
+  Info: TJSONObject;
+
+  procedure Plus(const Text: string);
+  begin
+    Lines.Add('+ ' + Text);
+    Inc(Changes);
+  end;
+
+  procedure Kept(const Text: string);
+  begin
+    Lines.Add('! ' + Text);
+  end;
+
+begin
+  Result := Default(TBootstrapResult);
+  Collector := TCollectingLogger.Create(Request.Logger);
+  Logger := Collector;
+  Reader := Request.Reader;
+  if Reader = nil then
+    Reader := TDefaultDocumentReader.Create;
+  Lines := TStringList.Create;
+  Editor := TSettingsEditor.Create;
+  Settings := nil;
+  Merged := nil;
+  Edited := nil;
+  Proposal := nil;
+  Options := nil;
+  Changes := 0;
+  try
+    try
+      Settings := LoadSettings(Request.SettingsFile);
+      Editor.LoadFromFile(Request.SettingsFile);
+
+      Index := -1;
+      for I := 0 to Settings.Targets.Count - 1 do
+        if (Request.TargetName = '') or (Settings.Targets[I].Name = Request.TargetName) then
+        begin
+          if (Request.TargetName = '') and (Settings.Targets.Count > 1) then
+            raise EGeneratorError.Create('E-PARAM-ILLISIBLE', 'The settings file has several targets: name the target to bootstrap');
+          Index := I;
+          Break;
+        end;
+      if Index < 0 then
+        raise EGeneratorError.Create('E-PARAM-ILLISIBLE', Format('The target "%s" does not exist', [Request.TargetName]));
+      Target := Settings.Targets[Index];
+      if Target.SelectAll then
+        raise EGeneratorError.Create('E-PARAM-ILLISIBLE',
+          Format('The target "%s" selects "all" endpoints: list the endpoints to bootstrap them', [Target.Name]), '',
+          Format('targets[%d].endpoints', [Index]));
+
+      Merged := ReadJsonObject(Reader, Settings.ResolvePath(Settings.SwaggerFile), 'merged');
+      Edited := ReadJsonObject(Reader, TPath.GetFullPath(Request.EditedFile), 'edited');
+      Options := Settings.BuildOptions(Target);
+      Proposal := ComputeBootstrap(Merged, Edited, Options, Target.Keys);
+
+      // names.schema
+      for Item in Proposal.Schemas do
+        if FindPair(Target.NamesSchema, Item.Name, Existing) then
+        begin
+          if Existing <> Item.Value then
+            Kept(Format('names.schema.%s is "%s", the edited document gives "%s"', [Item.Name, Existing, Item.Value]));
+        end
+        else
+        begin
+          Plus(Format('names.schema.%s = %s', [Item.Name, Item.Value]));
+          if Request.Apply then
+            Editor.SetNameIfAbsent(Index, 'schema', Item.Name, Item.Value);
+        end;
+
+      // noms et reponses par endpoint
+      for Entry in Proposal.Endpoints do
+      begin
+        Names := Default(TEndpointNameSettings);
+        HasNames := False;
+        for K := 0 to High(Target.EndpointNames) do
+          if Target.EndpointNames[K].Key = Entry.Key then
+          begin
+            Names := Target.EndpointNames[K];
+            HasNames := True;
+          end;
+        if Entry.Service <> '' then
+          if HasNames and (Names.Service <> '') then
+          begin
+            if Names.Service <> Entry.Service then
+              Kept(Format('%s: service is "%s", the edited document gives "%s"', [Entry.Key, Names.Service, Entry.Service]));
+          end
+          else
+          begin
+            Plus(Format('%s: service = %s', [Entry.Key, Entry.Service]));
+            if Request.Apply then
+              Editor.SetEndpointValueIfAbsent(Index, Entry.Key, ['service'], Entry.Service);
+          end;
+        if Entry.Method <> '' then
+          if HasNames and (Names.Method <> '') then
+          begin
+            if Names.Method <> Entry.Method then
+              Kept(Format('%s: method is "%s", the edited document gives "%s"', [Entry.Key, Names.Method, Entry.Method]));
+          end
+          else
+          begin
+            Plus(Format('%s: method = %s', [Entry.Key, Entry.Method]));
+            if Request.Apply then
+              Editor.SetEndpointValueIfAbsent(Index, Entry.Key, ['method'], Entry.Method);
+          end;
+        for Item in Entry.Params do
+          if HasNames and FindPair(Names.Params, Item.Name, Existing) then
+          begin
+            if Existing <> Item.Value then
+              Kept(Format('%s: params.%s is "%s", the edited document gives "%s"', [Entry.Key, Item.Name, Existing, Item.Value]));
+          end
+          else
+          begin
+            Plus(Format('%s: params.%s = %s', [Entry.Key, Item.Name, Item.Value]));
+            if Request.Apply then
+              Editor.SetEndpointValueIfAbsent(Index, Entry.Key, ['params', Item.Name], Item.Value);
+          end;
+        if Entry.ResponseSchema <> '' then
+        begin
+          HasResponse := False;
+          for Adaptation in Target.Responses do
+            if Adaptation.Key = Entry.Key then
+            begin
+              HasResponse := True;
+              if Adaptation.Schema <> Entry.ResponseSchema then
+                Kept(Format('%s: response.schema is "%s", the edited document gives "%s"', [Entry.Key, Adaptation.Schema, Entry.ResponseSchema]));
+            end;
+          if not HasResponse then
+          begin
+            Plus(Format('%s: response = %s (replace)', [Entry.Key, Entry.ResponseSchema]));
+            if Request.Apply then
+            begin
+              Editor.SetEndpointValueIfAbsent(Index, Entry.Key, ['response', 'schema'], Entry.ResponseSchema);
+              Editor.SetEndpointValueIfAbsent(Index, Entry.Key, ['response', 'mode'], 'replace');
+            end;
+          end;
+        end;
+      end;
+
+      // schemaReplacements
+      for Name in Proposal.SchemaReplacements do
+      begin
+        Wanted := '';
+        for Existing in Target.SchemaReplacements do
+          if Existing = Name then
+            Wanted := Name;
+        if Wanted = '' then
+        begin
+          Plus('schemaReplacements += ' + Name);
+          if Request.Apply then
+            Editor.AddToListIfAbsent(Index, 'schemaReplacements', Name);
+        end;
+      end;
+
+      // fragment : fichier de la cible, ou "<cible>-responses.json" a creer
+      if Proposal.Fragment.Count > 0 then
+      begin
+        if Length(Target.ResponseFragments) > 0 then
+          FragmentName := Target.ResponseFragments[0]
+        else
+          FragmentName := Target.Name + '-responses.json';
+        FragmentPath := Settings.ResolvePath(FragmentName);
+        FragmentDoc := nil;
+        try
+          if TFile.Exists(FragmentPath) then
+            FragmentDoc := ReadJsonObject(Reader, FragmentPath, 'fragment')
+          else
+          begin
+            FragmentDoc := TJSONObject.Create;
+            if Edited.GetValue('openapi') is TJSONString then
+              FragmentDoc.AddPair('openapi', TJSONString(Edited.GetValue('openapi')).Value)
+            else
+              FragmentDoc.AddPair('openapi', '3.0.3');
+            Info := TJSONObject.Create;
+            Info.AddPair('title', 'Response fragment');
+            Info.AddPair('version', '1');
+            FragmentDoc.AddPair('info', Info);
+            FragmentDoc.AddPair('paths', TJSONObject.Create);
+          end;
+          Components := FragmentDoc.GetValue('components');
+          if not (Components is TJSONObject) then
+          begin
+            Components := TJSONObject.Create;
+            FragmentDoc.AddPair('components', Components);
+          end;
+          if not (TJSONObject(Components).GetValue('schemas') is TJSONObject) then
+            TJSONObject(Components).AddPair('schemas', TJSONObject.Create);
+          FragSchemas := TJSONObject(TJSONObject(Components).GetValue('schemas'));
+
+          FragmentChanged := False;
+          for I := 0 to Proposal.Fragment.Count - 1 do
+          begin
+            Name := Proposal.Fragment.Pairs[I].JsonString.Value;
+            if FragSchemas.GetValue(Name) <> nil then
+            begin
+              if FragSchemas.GetValue(Name).ToJSON <> Proposal.Fragment.Pairs[I].JsonValue.ToJSON then
+                raise EGeneratorError.Create('E-BOOTSTRAP-AMBIGU',
+                  Format('The schema "%s" is already in the fragment "%s" with another content: it is not modified', [Name, FragmentName]),
+                  '', 'components.schemas.' + Name);
+            end
+            else
+            begin
+              Plus(Format('%s: schema %s', [FragmentName, Name]));
+              FragSchemas.AddPair(Name, TJSONValue(Proposal.Fragment.Pairs[I].JsonValue.Clone));
+              FragmentChanged := True;
+            end;
+          end;
+          if Length(Target.ResponseFragments) = 0 then
+          begin
+            Plus('responseFragments += ' + FragmentName);
+            if Request.Apply then
+              Editor.AddToListIfAbsent(Index, 'responseFragments', FragmentName);
+          end;
+          if Request.Apply and FragmentChanged then
+            WriteJsonFile(FragmentPath, FragmentDoc);
+        finally
+          FragmentDoc.Free;
+        end;
+      end;
+
+      for Name in Proposal.Unmatched do
+        Lines.Add('? ' + Name + ': no endpoint with this logical key in the edited document');
+
+      if Request.Apply and (Changes > 0) then
+      begin
+        // le parametrage doit rester valide avant d'etre enregistre
+        if not Editor.Validate(TPath.GetDirectoryName(TPath.GetFullPath(Request.SettingsFile)), Msg) then
+          raise EGeneratorError.Create(Msg.Code, 'The bootstrapped settings would be invalid: ' + Msg.Text, Msg.EndpointKey, Msg.JsonPath);
+        Editor.SaveToFile(Request.SettingsFile);
+      end;
+      if Request.Apply then
+        Lines.Add(Format('%d change(s) written', [Changes]))
+      else
+        Lines.Add(Format('%d change(s) to apply (use -apply)', [Changes]));
+      Result.Changes := Changes;
+      Result.ExitCode := 0;
+    except
+      on E: EGeneratorError do
+      begin
+        Result.ExitCode := 2;
+        LogErrorTyped(Logger, E);
+      end;
+      on E: Exception do
+      begin
+        Result.ExitCode := 2;
+        LogError(Logger, 'E-GENERATION', E.ClassName + ': ' + E.Message, '');
+      end;
+    end;
+  finally
+    Proposal.Free;
+    Options.Free;
+    Edited.Free;
+    Merged.Free;
+    Settings.Free;
+    Editor.Free;
+  end;
+  Result.Report := Lines.Text;
+  Lines.Free;
+  Result.Messages := Collector.ToArray;
 end;
 
 end.

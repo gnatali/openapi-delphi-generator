@@ -290,6 +290,7 @@ begin
   Writeln('  OpenApiDelphiGen -i:swagger.json -o:out -n:MyApi -m:MultipleClientsFromFirstTagAndOperationId');
   Writeln('  OpenApiDelphiGen -s:settings.json          (generate the targets of a settings file)');
   Writeln('  OpenApiDelphiGen -s:settings.json -check   (compare without writing; exit code 0 identical, 1 differences, 2 error)');
+  Writeln('  OpenApiDelphiGen -s:settings.json -bootstrap:edited.json [-target:V3] [-apply]   (one-off: names and response fragment from a hand-edited swagger)');
 end;
 
 { Enregistrement des options du generateur }
@@ -359,6 +360,21 @@ begin
       begin
         GenOptions.CheckOnly := True;
       end);
+    Parser.Add('bootstrap', '', 'file', 'With -s: compare the target with a hand-edited swagger and propose names, response routing and fragment (report only without -apply)', False,
+      procedure(Value: string)
+      begin
+        GenOptions.BootstrapFile := Value;
+      end);
+    Parser.Add('target', '', 'name', 'With -bootstrap: target to bootstrap (default: the only target)', False,
+      procedure(Value: string)
+      begin
+        GenOptions.TargetName := Value;
+      end);
+    Parser.AddFlag('apply', 'With -bootstrap: write the missing keys into the settings file and the fragment',
+      procedure(Value: string)
+      begin
+        GenOptions.Apply := True;
+      end);
     Parser.SetRequiredUnless('input', 'settings');
     Parser.SetRequiredUnless('output', 'settings');
     Parser.SetIncompatible('settings', ['input', 'output', 'name', 'url', 'mode', 'config']);
@@ -371,6 +387,13 @@ begin
       Writeln('Option [check] requires option [settings]');
       Result := False;
     end;
+    if Result and ((GenOptions.BootstrapFile <> '') or GenOptions.Apply or (GenOptions.TargetName <> '')) then
+      if (GenOptions.SettingsFile = '') or (GenOptions.BootstrapFile = '') or GenOptions.CheckOnly then
+      begin
+        Writeln('Invalid command line :');
+        Writeln('Options [bootstrap], [target] and [apply] go together, need option [settings] and exclude [check]');
+        Result := False;
+      end;
   finally
     Parser.Free;
   end;

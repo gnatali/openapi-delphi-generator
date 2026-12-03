@@ -27,6 +27,7 @@ uses
   OpenApiGen.DelphiWriter in '..\..\Source\OpenApiGen.DelphiWriter.pas',
   OpenApiGen.TypeOrder in '..\..\Source\OpenApiGen.TypeOrder.pas',
   OpenApiGen.Responses in '..\..\Source\OpenApiGen.Responses.pas',
+  OpenApiGen.Bootstrap in '..\..\Source\OpenApiGen.Bootstrap.pas',
   OpenApiGen.EndpointKeys in '..\..\Source\OpenApiGen.EndpointKeys.pas',
   OpenApiGen.Selection in '..\..\Source\OpenApiGen.Selection.pas',
   OpenApiGen.Settings in '..\..\Source\OpenApiGen.Settings.pas',
@@ -37,6 +38,7 @@ uses
   EditorTests in 'EditorTests.pas',
   ResponseTests in 'ResponseTests.pas',
   NameTests in 'NameTests.pas',
+  BootstrapTests in 'BootstrapTests.pas',
   OpenApiGui.Session in '..\..\Gui\OpenApiGui.Session.pas',
   SessionTests in 'SessionTests.pas',
   OutputTests in 'OutputTests.pas';
@@ -188,6 +190,7 @@ begin
     RunEditorTests;
   RunResponseTests;
   RunNameTests;
+  RunBootstrapTests;
     RunSessionTests;
     RunOutputTests;
   except

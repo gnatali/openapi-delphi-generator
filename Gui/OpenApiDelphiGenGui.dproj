@@ -72,6 +72,7 @@
         <DCCReference Include="..\Source\OpenApiGen.DelphiWriter.pas"/>
         <DCCReference Include="..\Source\OpenApiGen.TypeOrder.pas"/>
         <DCCReference Include="..\Source\OpenApiGen.Responses.pas"/>
+        <DCCReference Include="..\Source\OpenApiGen.Bootstrap.pas"/>
         <DCCReference Include="..\Source\OpenApiGen.EndpointKeys.pas"/>
         <DCCReference Include="..\Source\OpenApiGen.Selection.pas"/>
         <DCCReference Include="..\Source\OpenApiGen.Settings.pas"/>

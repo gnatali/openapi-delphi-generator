@@ -23,6 +23,14 @@ type
     Keys: TArray<string>;
   end;
 
+/// <summary>Texte d'une valeur JSON dans la forme des fichiers ecrits par l'outil : deux espaces, ordre des cles,
+/// sans echapper "/" ni les accents.</summary>
+function FormatJson(Value: TJSONValue): string;
+
+/// <summary>Ecrit une valeur JSON : UTF-8 sans BOM, fins de ligne CRLF.</summary>
+procedure WriteJsonFile(const FileName: string; Value: TJSONValue);
+
+type
   TSettingsEditor = class
   strict private
     FRoot: TJSONObject;
@@ -53,6 +61,13 @@ type
     /// <summary>Remplace la selection de la cible. Les entrees dont la cle reste cochee sont conservees
     /// telles quelles (donnees annexes comprises), les nouvelles sont ajoutees a la fin.</summary>
     procedure SetEndpoints(Index: Integer; const Choice: TEndpointChoice);
+    /// <summary>names.Table.Name = Value si la cle est absente (jamais d'ecrasement). Rend True si ecrit.</summary>
+    function SetNameIfAbsent(Index: Integer; const Table, Name, Value: string): Boolean;
+    /// <summary>Valeur texte dans l'entree d'endpoint (chemin ["params", "x"], ["response", "schema"]...), si absente.</summary>
+    function SetEndpointValueIfAbsent(Index: Integer; const Key: string; const Path: array of string;
+      const Value: string): Boolean;
+    /// <summary>Ajoute Value a la liste de chaines ListName de la cible (creee au besoin) si elle n'y est pas.</summary>
+    function AddToListIfAbsent(Index: Integer; const ListName, Value: string): Boolean;
   end;
 
 implementation
@@ -202,25 +217,36 @@ begin
     Builder.Append(Value.ToJSON);
 end;
 
-function TSettingsEditor.Text: string;
+function FormatJson(Value: TJSONValue): string;
 var
   Builder: TStringBuilder;
 begin
-  if FRoot = nil then
+  if Value = nil then
     Exit('');
   Builder := TStringBuilder.Create;
   try
-    WriteValue(FRoot, 0, Builder);
+    WriteValue(Value, 0, Builder);
     Result := Builder.ToString;
   finally
     Builder.Free;
   end;
 end;
 
-procedure TSettingsEditor.SaveToFile(const FileName: string);
+procedure WriteJsonFile(const FileName: string; Value: TJSONValue);
 begin
   // UTF-8 sans BOM, fins de ligne CRLF
-  TFile.WriteAllBytes(FileName, TEncoding.UTF8.GetBytes(Text.Replace(#13#10, #10).Replace(#10, #13#10) + #13#10));
+  TFile.WriteAllBytes(FileName,
+    TEncoding.UTF8.GetBytes(FormatJson(Value).Replace(#13#10, #10).Replace(#10, #13#10) + #13#10));
+end;
+
+function TSettingsEditor.Text: string;
+begin
+  Result := FormatJson(FRoot);
+end;
+
+procedure TSettingsEditor.SaveToFile(const FileName: string);
+begin
+  WriteJsonFile(FileName, FRoot);
 end;
 
 function TSettingsEditor.Validate(const BaseDir: string; out Msg: TLogMessage): Boolean;
@@ -479,6 +505,93 @@ begin
     Placed.Free;
     Wanted.Free;
   end;
+end;
+
+// Sous-objet de Parent nomme Name ; cree s'il est absent, erreur s'il existe et n'est pas un objet
+function ChildObject(Parent: TJSONObject; const Name, Path: string): TJSONObject;
+var
+  Value: TJSONValue;
+begin
+  Value := Parent.GetValue(Name);
+  if Value = nil then
+  begin
+    Result := TJSONObject.Create;
+    Parent.AddPair(Name, Result);
+  end
+  else if Value is TJSONObject then
+    Result := TJSONObject(Value)
+  else
+    raise EGeneratorError.Create('E-PARAM-ILLISIBLE', Format('"%s" must be a JSON object', [Path]), '', Path);
+end;
+
+function TSettingsEditor.SetNameIfAbsent(Index: Integer; const Table, Name, Value: string): Boolean;
+var
+  Target, Names, Section: TJSONObject;
+begin
+  Target := TargetObject(Index);
+  if Target = nil then
+    raise EGeneratorError.Create('E-PARAM-ILLISIBLE', Format('Target %d does not exist', [Index]), '', Format('targets[%d]', [Index]));
+  Names := ChildObject(Target, 'names', Format('targets[%d].names', [Index]));
+  Section := ChildObject(Names, Table, Format('targets[%d].names.%s', [Index, Table]));
+  Result := Section.GetValue(Name) = nil;
+  if Result then
+    Section.AddPair(Name, Value);
+end;
+
+function TSettingsEditor.SetEndpointValueIfAbsent(Index: Integer; const Key: string; const Path: array of string;
+  const Value: string): Boolean;
+var
+  Items: TJSONArray;
+  I, J: Integer;
+  Obj: TJSONObject;
+  Where: string;
+begin
+  Items := EndpointArray(Index);
+  if (Items = nil) or (Length(Path) = 0) then
+    raise EGeneratorError.Create('E-PARAM-ILLISIBLE', Format('Target %d has no endpoint list', [Index]), Key, Format('targets[%d].endpoints', [Index]));
+  for I := 0 to Items.Count - 1 do
+    if (EntryKey(Items.Items[I]) = Key) and (Items.Items[I] is TJSONObject) then
+    begin
+      Obj := TJSONObject(Items.Items[I]);
+      Where := Format('targets[%d].endpoints[%d]', [Index, I]);
+      for J := 0 to High(Path) - 1 do
+      begin
+        Where := Where + '.' + Path[J];
+        Obj := ChildObject(Obj, Path[J], Where);
+      end;
+      Result := Obj.GetValue(Path[High(Path)]) = nil;
+      if Result then
+        Obj.AddPair(Path[High(Path)], Value);
+      Exit;
+    end;
+  raise EGeneratorError.Create('E-ENDPOINT-DISPARU', 'The endpoint is not in the target', Key, Format('targets[%d].endpoints', [Index]));
+end;
+
+function TSettingsEditor.AddToListIfAbsent(Index: Integer; const ListName, Value: string): Boolean;
+var
+  Target: TJSONObject;
+  Raw: TJSONValue;
+  List: TJSONArray;
+  I: Integer;
+begin
+  Target := TargetObject(Index);
+  if Target = nil then
+    raise EGeneratorError.Create('E-PARAM-ILLISIBLE', Format('Target %d does not exist', [Index]), '', Format('targets[%d]', [Index]));
+  Raw := Target.GetValue(ListName);
+  if Raw = nil then
+  begin
+    List := TJSONArray.Create;
+    Target.AddPair(ListName, List);
+  end
+  else if Raw is TJSONArray then
+    List := TJSONArray(Raw)
+  else
+    raise EGeneratorError.Create('E-PARAM-ILLISIBLE', Format('"%s" must be an array', [ListName]), '', Format('targets[%d].%s', [Index, ListName]));
+  for I := 0 to List.Count - 1 do
+    if (List.Items[I] is TJSONString) and (TJSONString(List.Items[I]).Value = Value) then
+      Exit(False);
+  List.Add(Value);
+  Result := True;
 end;
 
 end.
