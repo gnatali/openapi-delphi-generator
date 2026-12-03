@@ -10,6 +10,7 @@ unit OpenApiGen.Settings;
                    "units": { "client": "A.Client", "model": "A.Modele", "json": "A.Json" },
                    "interfaceGuids": { "IStoreService": "{GUID}" },
                    "names": { "service": {}, "method": {}, "param": {}, "schema": {} },
+                   "keyTypes": { "Schema.property": "Integer" },
                    "responseFragments": [ "fragment.json" ], "schemaReplacements": [ "Name" ],
                    "endpoints": "all" | [ { "key": "GET /pets/{id}", "service": "S", "method": "M", "params": { "rest_name": "Nom" },
                                               "response": { "schema": "Name", "mode": "replace|enrich" } } ] } ] }
@@ -69,6 +70,8 @@ type
     NamesMethod: TArray<TNamePair>;
     NamesParam: TArray<TNamePair>;
     NamesSchema: TArray<TNamePair>;
+    /// <summary>Type des cles des dictionnaires (M7, D32) : "Schema.propriete" ou nom du dictionnaire -> String ou Integer.</summary>
+    KeyTypes: TArray<TNamePair>;
     EndpointNames: TArray<TEndpointNameSettings>;
     constructor Create;
     destructor Destroy; override;
@@ -180,6 +183,8 @@ begin
       Result.ServiceOptions.ParamNaming.Require(Item.Name, Item.Value);
     for Item in Target.NamesSchema do
       Result.DtoOptions.ClassNaming.Require(Item.Name, Item.Value);
+    for Item in Target.KeyTypes do
+      Result.DtoOptions.KeyTypes.Require(Item.Name, Item.Value);
     for EndpointItem in Target.EndpointNames do
     begin
       Names := TEndpointNames.Create;
@@ -406,7 +411,7 @@ var
   I: Integer;
   GuidPath: string;
 begin
-  CheckKeys(Obj, Path, ['name', 'outputDir', 'units', 'output', 'uses', 'interfaceGuids', 'responseFragments', 'schemaReplacements', 'names', 'endpoints']);
+  CheckKeys(Obj, Path, ['name', 'outputDir', 'units', 'output', 'uses', 'interfaceGuids', 'responseFragments', 'schemaReplacements', 'names', 'keyTypes', 'endpoints']);
   Target.Name := GetString(Obj, Path, 'name', True);
   Target.OutputDir := GetString(Obj, Path, 'outputDir', True);
 
@@ -468,6 +473,7 @@ begin
     Target.NamesSchema := GetNameTable(Names, Join(Path, 'names'), 'schema');
   end;
 
+  Target.KeyTypes := GetNameTable(Obj, Path, 'keyTypes');
   Target.ResponseFragments := GetStringList(Obj, Path, 'responseFragments');
   Target.SchemaReplacements := GetStringList(Obj, Path, 'schemaReplacements');
 

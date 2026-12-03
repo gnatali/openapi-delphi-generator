@@ -111,6 +111,23 @@ type
   TObjectListMetaType = class(TListMetaType)
   end;
 
+  /// <summary>Dictionnaire (additionalProperties, D32) : classe nommee derivee de TDictionary ou TObjectDictionary.</summary>
+  TDictionaryMetaType = class(TMetaType)
+  private
+    FTypeName: string;
+    FKeyType: IMetaType;
+    FItemType: IMetaType;
+  public
+    constructor Create(const ATypeName: string; const AKeyType: IMetaType);
+    function TypeName: string; override;
+    function IsManaged: Boolean; override;
+    /// <summary>Vrai si les valeurs sont gerees (objets, listes) : TObjectDictionary a constructeur proprietaire.</summary>
+    function OwnsValues: Boolean;
+    property KeyType: IMetaType read FKeyType;
+    /// <summary>Type des valeurs ; fixe apres la creation pour que le type puisse etre cite par ses propres valeurs.</summary>
+    property ItemType: IMetaType read FItemType write FItemType;
+  end;
+
   TMetaProperty = class
   private
     FFieldName: string;
@@ -344,6 +361,30 @@ end;
 function TListMetaType.TypeName: string;
 begin
   Result := Format('%sList', [ItemType.TypeName]);
+end;
+
+{ TDictionaryMetaType }
+
+constructor TDictionaryMetaType.Create(const ATypeName: string; const AKeyType: IMetaType);
+begin
+  inherited Create;
+  FTypeName := ATypeName;
+  FKeyType := AKeyType;
+end;
+
+function TDictionaryMetaType.IsManaged: Boolean;
+begin
+  Result := True;
+end;
+
+function TDictionaryMetaType.OwnsValues: Boolean;
+begin
+  Result := FItemType.IsManaged;
+end;
+
+function TDictionaryMetaType.TypeName: string;
+begin
+  Result := FTypeName;
 end;
 
 { TNullableMetaType }

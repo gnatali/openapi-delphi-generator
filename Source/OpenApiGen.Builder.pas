@@ -52,6 +52,9 @@ type
     function GenerateArrayType(ArrType: TArrayMetaType): TCodeTypeAliasDeclaration;
     procedure GenerateArraySerialization(ArrType: TArrayMetaType);
     procedure GenerateArrayDeserialization(ArrType: TArrayMetaType);
+    function GenerateDictionaryType(Dict: TDictionaryMetaType): TCodeTypeDeclaration;
+    procedure GenerateDictionarySerialization(Dict: TDictionaryMetaType);
+    procedure GenerateDictionaryDeserialization(Dict: TDictionaryMetaType);
     function GenerateListType(ListType: TListMetaType): TCodeTypeDeclaration;
     procedure GenerateListSerialization(ListType: TListMetaType);
     procedure GenerateListDeserialization(ListType: TListMetaType);
@@ -151,7 +154,10 @@ begin
       GenerateArrayType(MetaType as TArrayMetaType)
     else
     if MetaType is TListMetaType then
-      GenerateListType(MetaType as TListMetaType);
+      GenerateListType(MetaType as TListMetaType)
+    else
+    if MetaType is TDictionaryMetaType then
+      GenerateDictionaryType(MetaType as TDictionaryMetaType);
   end;
 
   // Generate services
@@ -779,6 +785,161 @@ begin
 
   TryFinally.Statements.AddSnippet('Result := JsonValueToJson(JValue)');
   TryFinally.FinallyStatements.AddSnippet('JValue.Free');
+end;
+
+// Cle JSON (toujours une chaine) a partir de la cle du dictionnaire, et inversement
+function DictionaryKeyToJson(Dict: TDictionaryMetaType): string;
+begin
+  if Dict.KeyType is TIntegerMetaType then
+    Result := 'IntToStr(Key)'
+  else
+    Result := 'Key';
+end;
+
+function DictionaryKeyFromJson(Dict: TDictionaryMetaType): string;
+begin
+  if Dict.KeyType is TIntegerMetaType then
+    Result := 'StrToInt(Key)'
+  else
+    Result := 'Key';
+end;
+
+procedure TOpenApiImporter.GenerateDictionarySerialization(Dict: TDictionaryMetaType);
+var
+  Method: TCodeMemberMethod;
+  ForStatement: TCodeForStatement;
+  TryExcept: TCodeTryExceptStatement;
+  NullCondition: TCodeConditionStatement;
+  TryFinally: TCodeTryFinallyStatement;
+begin
+  Method := TCodeMemberMethod.Create;
+  JsonConverterType.Members.Add(Method);
+  Method.Name := Dict.ToJsonValueFunctionName;
+  Method.Visibility := mvPublic;
+  Method.ReturnType := TCodeTypeReference.Create(cJsonValue);
+  Method.AddParameter('Source', Dict.TypeName);
+
+  NullCondition := TCodeConditionStatement.Create;
+  Method.Statements.Add(NullCondition);
+  NullCondition.Condition := TCodeSnippetExpression.Create('not Assigned(Source)');
+  NullCondition.TrueStatements.AddSnippet('Result := Json.CreateNull');
+  NullCondition.TrueStatements.AddSnippet('Exit');
+
+  Method.DeclareVar('Key', Dict.KeyType.TypeName);
+  Method.AddSnippet('Result := Json.CreateObject');
+  TryExcept := TCodeTryExceptStatement.Create;
+  Method.Statements.Add(TryExcept);
+  TryExcept.ExceptStatements.AddSnippet('Result.Free');
+  TryExcept.ExceptStatements.AddSnippet('raise');
+
+  ForStatement := TCodeForStatement.Create;
+  TryExcept.Statements.Add(ForStatement);
+  ForStatement.VarName := 'Key';
+  ForStatement.InCollection := 'Source.Keys';
+  ForStatement.Statements.AddSnippetFmt('Json.ObjAddProp(Result, %s, Self.%s(Source[Key]))',
+    [DictionaryKeyToJson(Dict), Dict.ItemType.ToJsonValueFunctionName]);
+
+  Method := TCodeMemberMethod.Create;
+  JsonConverterType.Members.Add(Method);
+  Method.Name := Dict.ToJsonFunctionName;
+  Method.Visibility := mvPublic;
+  Method.ReturnType := TCodeTypeReference.Create('string');
+  Method.AddParameter('Source', Dict.TypeName);
+
+  Method.DeclareVar('JValue', cJsonValue);
+  Method.AddSnippetFmt('JValue := %s(Source)', [Dict.ToJsonValueFunctionName]);
+  TryFinally := TCodeTryFinallyStatement.Create;
+  Method.Statements.Add(TryFinally);
+  TryFinally.Statements.AddSnippet('Result := JsonValueToJson(JValue)');
+  TryFinally.FinallyStatements.AddSnippet('JValue.Free');
+end;
+
+procedure TOpenApiImporter.GenerateDictionaryDeserialization(Dict: TDictionaryMetaType);
+var
+  Method: TCodeMemberMethod;
+  ForStatement: TCodeForStatement;
+  Contains: TCodeConditionStatement;
+  TryExcept: TCodeTryExceptStatement;
+  TypeCondition: TCodeConditionStatement;
+  TryFinally: TCodeTryFinallyStatement;
+begin
+  Method := TCodeMemberMethod.Create;
+  JsonConverterType.Members.Add(Method);
+  Method.Name := Dict.FromJsonValueFunctionName;
+  Method.Visibility := mvPublic;
+  Method.ReturnType := TCodeTypeReference.Create(Dict.TypeName);
+  Method.AddParameter('Source', cJsonValue);
+
+  TypeCondition := TCodeConditionStatement.Create;
+  Method.Statements.Add(TypeCondition);
+  TypeCondition.Condition := TCodeSnippetExpression.Create('not Json.IsObject(Source)');
+  TypeCondition.TrueStatements.AddSnippet('Result := nil');
+  TypeCondition.TrueStatements.AddSnippet('Exit');
+
+  Method.DeclareVar('Key', 'string');
+  Method.DeclareVar('JValue', cJsonValue);
+  Method.AddSnippetFmt('Result := %s.Create', [Dict.TypeName]);
+  TryExcept := TCodeTryExceptStatement.Create;
+  Method.Statements.Add(TryExcept);
+  TryExcept.ExceptStatements.AddSnippet('Result.Free');
+  TryExcept.ExceptStatements.AddSnippet('raise');
+
+  ForStatement := TCodeForStatement.Create;
+  TryExcept.Statements.Add(ForStatement);
+  ForStatement.VarName := 'Key';
+  ForStatement.InCollection := 'Json.ObjKeys(Source)';
+  Contains := TCodeConditionStatement.Create;
+  ForStatement.Statements.Add(Contains);
+  Contains.Condition := TCodeSnippetExpression.Create('Json.ObjContains(Source, Key, JValue)');
+  Contains.TrueStatements.AddSnippetFmt('Result.AddOrSetValue(%s, Self.%s(JValue))',
+    [DictionaryKeyFromJson(Dict), Dict.ItemType.FromJsonValueFunctionName]);
+
+  Method := TCodeMemberMethod.Create;
+  JsonConverterType.Members.Add(Method);
+  Method.Name := Dict.FromJsonFunctionName;
+  Method.Visibility := mvPublic;
+  Method.ReturnType := TCodeTypeReference.Create(Dict.TypeName);
+  Method.AddParameter('Source', 'string');
+
+  Method.DeclareVar('JValue', cJsonValue);
+  Method.AddSnippet('JValue := JsonToJsonValue(Source)');
+  TryFinally := TCodeTryFinallyStatement.Create;
+  Method.Statements.Add(TryFinally);
+  TryFinally.Statements.AddSnippetFmt('Result := %s(JValue)', [Dict.FromJsonValueFunctionName]);
+  TryFinally.FinallyStatements.AddSnippet('JValue.Free');
+end;
+
+// Dictionnaire : classe nommee derivee de TDictionary (valeurs simples) ou TObjectDictionary (valeurs gerees, avec un
+// constructeur qui prend la propriete des valeurs) ; JSON : un objet dont les cles sont les cles du dictionnaire
+function TOpenApiImporter.GenerateDictionaryType(Dict: TDictionaryMetaType): TCodeTypeDeclaration;
+var
+  CodeType: TCodeTypeDeclaration;
+  BaseType: string;
+begin
+  Result := FDtoUnit.FindType(Dict.TypeName);
+  if Result <> nil then Exit;
+
+  if Dict.OwnsValues then
+    BaseType := Format('TObjectDictionary<%s, %s>', [Dict.KeyType.TypeName, Dict.ItemType.TypeName])
+  else
+    BaseType := Format('TDictionary<%s, %s>', [Dict.KeyType.TypeName, Dict.ItemType.TypeName]);
+
+  CodeType := TCodeTypeDeclaration.Create;
+  FDtoUnit._Types.Add(CodeType);
+  CodeType.Name := Dict.TypeName;
+  CodeType.BaseType := TCodeTypeReference.Create(BaseType);
+  CodeType.IsClass := True;
+  if Dict.OwnsValues then
+    CodeType.AddConstructor.AddSnippet('inherited Create([doOwnsValues])');
+
+  FJsonUnit.UseUnit('Generics.Collections');
+  if Dict.KeyType is TIntegerMetaType then
+    FJsonUnit.UseUnit('SysUtils');
+  GenerateDictionarySerialization(Dict);
+  GenerateDictionaryDeserialization(Dict);
+
+  DoTypeCreated(CodeType);
+  Result := CodeType;
 end;
 
 function TOpenApiImporter.GenerateListType(ListType: TListMetaType): TCodeTypeDeclaration;

@@ -90,6 +90,7 @@ type
     FVarName: string;
     FInitialExpression: TCodeExpression;
     FFinalExpression: TCodeExpression;
+    FInCollection: string;
     FStatements: TCodeStatements;
     procedure SetInitialExpression(const Value: TCodeExpression);
     procedure SetFinalExpression(const Value: TCodeExpression);
@@ -99,6 +100,8 @@ type
     property VarName: string read FVarName write FVarName;
     property InitialExpression: TCodeExpression read FInitialExpression write SetInitialExpression;
     property FinalExpression: TCodeExpression read FFinalExpression write SetFinalExpression;
+    /// <summary>Si renseigne : boucle "for VarName in InCollection do" (les expressions initiale et finale sont ignorees).</summary>
+    property InCollection: string read FInCollection write FInCollection;
     property Statements: TCodeStatements read FStatements;
   end;
 

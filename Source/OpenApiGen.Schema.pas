@@ -56,11 +56,15 @@ type
   private
     FProperties: TOrderedObjectMap<TJsonSchema>;
     FRequired: TList<string>;
+    FAdditionalProperties: TJsonSchema;
+    procedure SetAdditionalProperties(const Value: TJsonSchema);
   public
     constructor Create;
     destructor Destroy; override;
     property Properties: TOrderedObjectMap<TJsonSchema> read FProperties;
     property Required: TList<string> read FRequired;
+    /// <summary>Schema des valeurs d'un dictionnaire (additionalProperties objet) ; nil si absent ou booleen.</summary>
+    property AdditionalProperties: TJsonSchema read FAdditionalProperties write SetAdditionalProperties;
   end;
 
   TArraySchema = class(TJsonSchema)
@@ -208,9 +212,19 @@ end;
 
 destructor TObjectSchema.Destroy;
 begin
+  FAdditionalProperties.Free;
   FRequired.Free;
   FProperties.Free;
   inherited;
+end;
+
+procedure TObjectSchema.SetAdditionalProperties(const Value: TJsonSchema);
+begin
+  if Value <> FAdditionalProperties then
+  begin
+    FAdditionalProperties.Free;
+    FAdditionalProperties := Value;
+  end;
 end;
 
 { TArraySchema }
@@ -357,7 +371,7 @@ begin
   if TypeName = '' then
   begin
     // Sans type, on suit l'usage de la bibliotheque d'origine: un schema sans type est un objet
-    if Obj.GetValue('items') <> nil then
+    if (Obj.GetValue('items') <> nil) or (Obj.GetValue('prefixItems') is TJSONArray) then
       TypeName := 'array'
     else
       TypeName := 'object';
@@ -396,6 +410,10 @@ begin
         for I := 0 to Req.Count - 1 do
           if Req.Items[I] is TJSONString then
             ObjSchema.Required.Add(TJSONString(Req.Items[I]).Value);
+      // Dictionnaire : additionalProperties objet non vide ({} et les booleens sont ignores)
+      if (Obj.GetValue('additionalProperties') is TJSONObject) and
+         (TJSONObject(Obj.GetValue('additionalProperties')).Count > 0) then
+        ObjSchema.AdditionalProperties := ParseSchema(Obj.GetValue('additionalProperties'), Path + '.additionalProperties');
     except
       ObjSchema.Free;
       raise;
@@ -408,6 +426,13 @@ begin
     Result := ArrSchema;
     try
       Items := Obj.GetValue('items');
+      if Obj.GetValue('prefixItems') is TJSONArray then
+      begin
+        // OpenAPI 3.1 : tuple ; un eventuel "items" (elements au-dela du tuple) est ignore
+        ArrSchema.ValidateItemByPosition := True;
+        ParseSchemaList(TJSONArray(Obj.GetValue('prefixItems')), ArrSchema.ItemSchemas, Path + '.prefixItems');
+      end
+      else
       if Items is TJSONArray then
       begin
         ArrSchema.ValidateItemByPosition := True;

@@ -1,0 +1,20 @@
+{
+    "version":  1,
+    "swagger":  "../specs/shapes31.json",
+    "options":  {
+                    "ClientName":  "DemoShapes",
+                    "ServiceOptions":  {
+                                           "InterfaceGuids":  {
+                                                                  "IBuildingService":  "{5B0F1A10-0008-4C2A-9D11-A1B2C3D4E508}"
+                                                              },
+                                           "SolvingMode":  "MultipleClientsFromFirstTagAndOperationId"
+                                       }
+                },
+    "targets":  [
+                    {
+                        "name":  "s31-shapes",
+                        "outputDir":  "expected",
+                        "endpoints":  "all"
+                    }
+                ]
+}

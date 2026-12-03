@@ -5,6 +5,7 @@
     { "name": "s3-multi", "spec": "specs/petstore3.json", "config": "s3-multi/config.json", "mode": "MultipleClientsFromFirstTagAndOperationId" },
     { "name": "s3-single", "spec": "specs/petstore3.json", "config": "s3-single/config.json", "clientName": "DemoStore3", "mode": "SingleClientFromOperationId" },
     { "name": "s3-options", "spec": "specs/petstore3.json", "config": "s3-options/config.json", "mode": "MultipleClientsFromFirstTagAndOperationId" },
+    { "name": "s31-shapes", "spec": "specs/shapes31.json", "config": "s31-shapes/config.json", "mode": "MultipleClientsFromFirstTagAndOperationId" },
     { "name": "xdata", "spec": "specs/xdata.json", "config": "xdata/config.json", "mode": "MultipleClientsFromXDataOperationId" }
   ]
 }

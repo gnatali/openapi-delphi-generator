@@ -25,7 +25,12 @@ type
     FObjectSources: TDictionary<string, string>;
     FStrict: Boolean;
     FCurrentNames: TEndpointNames;
+    FKeyPath: string;
     function SchemaFingerprint(Schema: TObjectSchema): string;
+    function UnwrapNullable(const AType: IMetaType): IMetaType;
+    function KeyTypeFor(const KeyPath, Name: string): IMetaType;
+    function MetaTypeFromTuple(Schema: TArraySchema; const ItemTypeName: string): IMetaType;
+    function MetaTypeFromDictionary(const Name: string; Schema: TObjectSchema): IMetaType;
   strict private
     FOnGetMethodName: TGetIdentifierProc;
     FOnGetTypeName: TGetIdentifierProc;
@@ -265,11 +270,14 @@ var
   ItemType: IMetaType;
 begin
   if Schema.ValidateItemByPosition then
-    raise EOpenApiAnalyzerException.CreateFmt('Array schema validated by position not supported (%s)', [DefaultItemTypeName]);
-  if Schema.ItemSchemas.Count <> 1 then
-    raise EOpenApiAnalyzerException.CreateFmt('Expecting only one item schema in array (%s)', [DefaultItemTypeName]);
-
-  ItemType := MetaTypeFromSchema(Schema.ItemSchemas[0], DefaultItemTypeName, ListType);
+    // Tuple (prefixItems, D32) : liste dont l'element est l'union des champs de tous les elements du tuple
+    ItemType := MetaTypeFromTuple(Schema, DefaultItemTypeName)
+  else
+  begin
+    if Schema.ItemSchemas.Count <> 1 then
+      raise EOpenApiAnalyzerException.CreateFmt('Expecting only one item schema in array (%s)', [DefaultItemTypeName]);
+    ItemType := MetaTypeFromSchema(Schema.ItemSchemas[0], DefaultItemTypeName, ListType);
+  end;
   if ListType = TListType.ltAuto then
   begin
     if ItemType.IsManaged then
@@ -285,6 +293,191 @@ begin
     Result := TObjectListMetaType.Create(ItemType)
   else
     Result := TListMetaType.Create(ItemType);
+end;
+
+function TOpenApiCustomAnalyzer.UnwrapNullable(const AType: IMetaType): IMetaType;
+begin
+  if AType is TNullableMetaType then
+    Result := TNullableMetaType(AType).WrappedType
+  else
+    Result := AType;
+end;
+
+function TOpenApiCustomAnalyzer.KeyTypeFor(const KeyPath, Name: string): IMetaType;
+var
+  Value: string;
+begin
+  Value := '';
+  if not Options.DtoOptions.KeyTypes.TryMap(KeyPath, Value) then
+    if (Name = KeyPath) or not Options.DtoOptions.KeyTypes.TryMap(Name, Value) then
+      Value := '';
+  if (Value = '') or SameText(Value, 'string') then
+    Result := TStringMetaType.Create
+  else
+  if SameText(Value, 'integer') then
+    Result := TIntegerMetaType.Create
+  else
+    raise EOpenApiAnalyzerException.CreateFmt('Unsupported dictionary key type "%s" for %s (String or Integer expected)', [Value, KeyPath]);
+end;
+
+// Dictionnaire : classe nommee comme un objet (table names.schema applicable), cles String ou Integer, valeurs de
+// additionalProperties. Un objet qui porte aussi des proprietes n'est pas supporte.
+function TOpenApiCustomAnalyzer.MetaTypeFromDictionary(const Name: string; Schema: TObjectSchema): IMetaType;
+var
+  TypeName, KeyPath: string;
+  Dict: TDictionaryMetaType;
+begin
+  KeyPath := FKeyPath;
+  FKeyPath := '';
+  if KeyPath = '' then
+    KeyPath := Name;
+  if Options.XDataService then
+    raise EOpenApiAnalyzerException.CreateFmt('Dictionaries are not supported with the XData flavour (%s)', [Name]);
+  if Schema.Properties.Count > 0 then
+    raise EOpenApiAnalyzerException.CreateFmt('An object with both properties and additionalProperties is not supported (%s)', [Name]);
+
+  DoGetTypeName(TypeName, Name);
+  if FObjectTypes.TryGetValue(TypeName, Result) then
+  begin
+    if not (Result is TDictionaryMetaType) then
+      raise EGeneratorError.Create('E-COLLISION',
+        Format('Two schemas of different structure give the same type name %s (schema "%s")', [TypeName, Name]),
+        '', 'components.schemas.' + Name);
+    Exit;
+  end;
+
+  Dict := TDictionaryMetaType.Create(TypeName, KeyTypeFor(KeyPath, Name));
+  Result := Dict;
+  FObjectTypes.Add(TypeName, Result);
+  if FStrict then
+    FObjectSources.Add(TypeName, 'dictionary');
+  Dict.SetDescription(Schema.Description);
+  Dict.ItemType := MetaTypeFromSchema(Schema.AdditionalProperties, Name + 'Value', TListType.ltList);
+  MetaClient.AddReference(Dict.ItemType);
+end;
+
+// Tuple (D32) : l'element de la liste est un objet qui reunit les champs de tous les elements du tuple ; un champ
+// n'est obligatoire que s'il l'est dans tous les elements, deux champs de meme nom doivent avoir le meme type
+// (entier et nombre : nombre). Le nom du type vient de la table names.schema (cle : nom par defaut de l'element).
+function TOpenApiCustomAnalyzer.MetaTypeFromTuple(Schema: TArraySchema; const ItemTypeName: string): IMetaType;
+var
+  TypeName, Fingerprint: string;
+  Sub: IMetaType;
+  SubObject: TObjectMetaType;
+  Merged: TMetaProperties;
+  Counts: TDictionary<string, Integer>;
+  Prop, Existing, Item: TMetaProperty;
+  OldType, NewType, Wrapped: IMetaType;
+  I, Count: Integer;
+  Names: TStringList;
+  Union: TObjectMetaType;
+begin
+  if Schema.ItemSchemas.Count = 0 then
+    raise EOpenApiAnalyzerException.CreateFmt('A tuple needs at least one item schema (%s)', [ItemTypeName]);
+
+  Merged := TMetaProperties.Create(True);
+  Counts := TDictionary<string, Integer>.Create;
+  try
+    for I := 0 to Schema.ItemSchemas.Count - 1 do
+    begin
+      Sub := MetaTypeFromSchema(Schema.ItemSchemas[I], ItemTypeName + 'Tuple' + IntToStr(I), TListType.ltList);
+      if not (Sub is TObjectMetaType) then
+        raise EOpenApiAnalyzerException.CreateFmt('Tuple items must be objects (%s, item %d)', [ItemTypeName, I]);
+      SubObject := TObjectMetaType(Sub);
+      for Prop in SubObject.Props do
+      begin
+        Existing := nil;
+        for Item in Merged do
+          if Item.RestName = Prop.RestName then
+            Existing := Item;
+        if Existing = nil then
+        begin
+          Existing := Prop.Clone;
+          Existing.PropType := UnwrapNullable(Prop.PropType);
+          Merged.Add(Existing);
+          Counts.Add(Prop.RestName, 1);
+        end
+        else
+        begin
+          Counts[Prop.RestName] := Counts[Prop.RestName] + 1;
+          Existing.Required := Existing.Required and Prop.Required;
+          OldType := Existing.PropType;
+          NewType := UnwrapNullable(Prop.PropType);
+          if OldType.TypeName <> NewType.TypeName then
+          begin
+            if ((OldType is TIntegerMetaType) or (OldType is TDoubleMetaType)) and
+               ((NewType is TIntegerMetaType) or (NewType is TDoubleMetaType)) then
+            begin
+              // entier et nombre : nombre ; Integer et Int64 : Int64
+              if (OldType is TDoubleMetaType) or (NewType is TDoubleMetaType) then
+              begin
+                Wrapped := TDoubleMetaType.Create;
+                MetaClient.AddReference(Wrapped);
+                Existing.PropType := Wrapped;
+              end
+              else
+              if NewType is TInt64MetaType then
+                Existing.PropType := NewType;
+            end
+            else
+              raise EOpenApiAnalyzerException.CreateFmt('Tuple %s: the field "%s" has two different types (%s and %s)',
+                [ItemTypeName, Prop.RestName, OldType.TypeName, NewType.TypeName]);
+          end;
+        end;
+      end;
+    end;
+
+    for Item in Merged do
+    begin
+      if Counts[Item.RestName] < Schema.ItemSchemas.Count then
+        Item.Required := False;
+      // PropType est une reference faible : le type doit etre retenu par le client de metadonnees
+      if Options.XDataService and not Item.Required and not Item.PropType.IsManaged then
+      begin
+        Wrapped := TNullableMetaType.Create(Item.PropType);
+        MetaClient.AddReference(Wrapped);
+        Item.PropType := Wrapped;
+      end;
+      MetaClient.AddReference(Item.PropType);
+    end;
+
+    Names := TStringList.Create;
+    try
+      for Item in Merged do
+        Names.Add(Item.RestName + ':' + Item.PropType.TypeName + IfThen(Item.Required, '!', ''));
+      Names.Sort;
+      Names.Delimiter := ';';
+      Names.StrictDelimiter := True;
+      Fingerprint := 'tuple:' + Names.DelimitedText;
+    finally
+      Names.Free;
+    end;
+
+    DoGetTypeName(TypeName, ItemTypeName);
+    if FObjectTypes.TryGetValue(TypeName, Result) then
+    begin
+      if FStrict and ((FObjectSources.ContainsKey(TypeName) = False) or (FObjectSources[TypeName] <> Fingerprint)) then
+        raise EGeneratorError.Create('E-COLLISION',
+          Format('Two schemas of different structure give the same type name %s (tuple "%s")', [TypeName, ItemTypeName]));
+      Exit;
+    end;
+
+    Union := TObjectMetaType.Create(TypeName);
+    Result := Union;
+    FObjectTypes.Add(TypeName, Result);
+    if FStrict then
+      FObjectSources.Add(TypeName, Fingerprint);
+    Count := Merged.Count;
+    Merged.OwnsObjects := False;
+    for I := 0 to Count - 1 do
+      Union.Props.Add(Merged[I]);
+    Merged.Clear;
+    if MetaClient.FindMetaType(TypeName) = nil then
+      MetaClient.MetaTypes.Add(Result);
+  finally
+    Counts.Free;
+    Merged.Free;
+  end;
 end;
 
 function TOpenApiCustomAnalyzer.MetaTypeFromInteger(const Format: string): IMetaType;
@@ -345,6 +538,10 @@ var
   ObjType: TObjectMetaType;
   MetaProp: TMetaProperty;
 begin
+  // Dictionnaire (additionalProperties, D32)
+  if (Schema <> nil) and (Schema.AdditionalProperties <> nil) then
+    Exit(MetaTypeFromDictionary(Name, Schema));
+
   DoGetTypeName(TypeName, Name);
   if FObjectTypes.TryGetValue(TypeName, Result) then
   begin
@@ -383,7 +580,13 @@ begin
     MetaProp.FieldName := FieldName;
     MetaProp.Description := SchemaProp.Value.Description;
     MetaProp.Required := Schema.Required.IndexOf(SchemaProp.Key) >= 0;
+    // Chemin "Schema.propriete" pour le type de cle d'un dictionnaire en ligne
+    if (SchemaProp.Value is TObjectSchema) and (TObjectSchema(SchemaProp.Value).AdditionalProperties <> nil) then
+      FKeyPath := Name + '.' + SchemaProp.Key
+    else
+      FKeyPath := '';
     MetaProp.PropType := MetaTypeFromSchema(SchemaProp.Value, Name + PropName, TListType.ltList);
+    FKeyPath := '';
     if MetaProp.PropType = nil then
       raise Exception.Create('Error Message');
     if Options.XDataService and not MetaProp.Required and not MetaProp.PropType.IsManaged then
@@ -408,7 +611,7 @@ var
   ExistingProp: TMetaProperty;
   Schemas: TList<TJsonSchema>;
   SubObjectType: TObjectMetaType;
-  SubSchema: TJsonSchema;
+  SubSchema, SubSchemaItem: TJsonSchema;
   SubType: IMetaType;
   I: Integer;
 begin
@@ -441,14 +644,24 @@ begin
   else
   if Schema is TOneOfSchema then
   begin
+    // Les branches nulles (OpenAPI 3.1 : anyOf [X, {type: null}]) ne comptent pas : la valeur reste optionnelle
     Schemas := TOneOfSchema(Schema).Schemas;
-    if Schemas.Count = 0 then
+    SubSchema := nil;
+    I := 0;
+    for SubSchemaItem in Schemas do
+      if not (SubSchemaItem is TNullSchema) then
+      begin
+        if SubSchema = nil then
+          SubSchema := SubSchemaItem;
+        Inc(I);
+      end;
+    if SubSchema = nil then
       raise EOpenApiAnalyzerException.Create('OneOf schema does not have sub schemas')
     else
     begin
-      if Schemas.Count > 1 then
+      if I > 1 then
         Logger.Warning(Format('OneOf for type %s has multiple schemas, picking the first schema in list', [DefaultTypeName]));
-      Result := MetaTypeFromSchema(Schemas[0], DefaultTypeName + 'OneOf', ListType);
+      Result := MetaTypeFromSchema(SubSchema, DefaultTypeName + 'OneOf', ListType);
     end;
   end
   else
@@ -493,6 +706,8 @@ begin
     raise EOpenApiAnalyzerException.CreateFmt('Unsupported schema type: %s', [Schema.ClassName]);
 
   if Result is TObjectMetaType and (MetaClient.FindMetaType(Result.TypeName) = nil) then
+    MetaClient.MetaTypes.Add(Result);
+  if Result is TDictionaryMetaType and (MetaClient.FindMetaType(Result.TypeName) = nil) then
     MetaClient.MetaTypes.Add(Result);
   if Result is TArrayMetaType and (MetaClient.FindMetaType(Result.TypeName) = nil) then
     MetaClient.MetaTypes.Add(Result);

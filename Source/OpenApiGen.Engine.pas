@@ -297,6 +297,8 @@ begin
   CheckTable(Options.ServiceOptions.MethodNaming, 'method');
   CheckTable(Options.ServiceOptions.ParamNaming, 'param');
   CheckTable(Options.DtoOptions.ClassNaming, 'schema');
+  for Name in Options.DtoOptions.KeyTypes.UnusedRequired do
+    Report(Format('keyTypes: the entry "%s" is never used by the generated code', [Name]), '', 'keyTypes.' + Name);
   for Pair in Options.ServiceOptions.EndpointNames do
     for Name in Pair.Value.UnusedParams do
       Report(Format('The parameter "%s" is not a parameter of this endpoint', [Name]), Pair.Key, 'params.' + Name);

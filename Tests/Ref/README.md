@@ -5,7 +5,7 @@ pour les cas couverts. Il n'utilise que des specifications neutres, ecrites pour
 
 ## Contenu
 
-* `specs/` : `petstore2.json` (Swagger 2.0), `petstore3.json` (OpenAPI 3.0), `xdata.json` (style XData).
+* `specs/` : `petstore2.json` (Swagger 2.0), `petstore3.json` (OpenAPI 3.0), `xdata.json` (style XData), `shapes31.json` (OpenAPI 3.1 : tuple et dictionnaires).
 * `scenarios.json` : liste des scenarios (specification, fichier de configuration, mode).
 * `<scenario>/config.json` : configuration du generateur ; elle fixe les GUID d'interface (`InterfaceGuids`).
 * `<scenario>/expected/` : sortie de reference.
@@ -19,6 +19,7 @@ pour les cas couverts. Il n'utilise que des specifications neutres, ecrites pour
 | `s3-multi` | OpenAPI 3.0 | `MultipleClientsFromFirstTagAndOperationId` | `requestBodies`, parametres de chemin, `nullable` |
 | `s3-single` | OpenAPI 3.0 | `SingleClientFromOperationId` | interface `IService` (nom different du 2.0) |
 | `s3-options` | OpenAPI 3.0 | `MultipleClientsFromFirstTagAndOperationId` | nommage, tables `Mapping`, `Exclude*`, `ForceInt64`, `AddXmlDoc` |
+| `s31-shapes` | OpenAPI 3.1 | `MultipleClientsFromFirstTagAndOperationId` | tuple `prefixItems` (union des champs), dictionnaires (`additionalProperties` : valeurs simples, objets, listes), `type` en liste, `anyOf` avec branche nulle |
 | `xdata` | OpenAPI 3.0 | `MultipleClientsFromXDataOperationId` | `XDataService: true` |
 
 ## Utilisation

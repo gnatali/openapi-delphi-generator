@@ -39,6 +39,7 @@ uses
   ResponseTests in 'ResponseTests.pas',
   NameTests in 'NameTests.pas',
   BootstrapTests in 'BootstrapTests.pas',
+  ShapeTests in 'ShapeTests.pas',
   OpenApiGui.Session in '..\..\Gui\OpenApiGui.Session.pas',
   SessionTests in 'SessionTests.pas',
   OutputTests in 'OutputTests.pas';
@@ -191,6 +192,7 @@ begin
   RunResponseTests;
   RunNameTests;
   RunBootstrapTests;
+  RunShapeTests;
     RunSessionTests;
     RunOutputTests;
   except

@@ -250,8 +250,11 @@ begin
   if Stmt is TCodeForStatement then
   begin
     ForStmt := TCodeForStatement(Stmt);
-    Line(Indent, Format('for %s := %s to %s do',
-      [ForStmt.VarName, ExpressionText(ForStmt.InitialExpression), ExpressionText(ForStmt.FinalExpression)]));
+    if ForStmt.InCollection <> '' then
+      Line(Indent, Format('for %s in %s do', [ForStmt.VarName, ForStmt.InCollection]))
+    else
+      Line(Indent, Format('for %s := %s to %s do',
+        [ForStmt.VarName, ExpressionText(ForStmt.InitialExpression), ExpressionText(ForStmt.FinalExpression)]));
     WriteBlock(ForStmt.Statements, Indent);
   end
   else

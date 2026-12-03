@@ -69,6 +69,10 @@ type
     // methods for JSON object manipulation
     procedure ObjAddProp(JObj: TJSONValue; const Name: string; Value: TJSONValue); virtual;
     function ObjContains(JObj: TJSONValue; const Name: string; out Value: TJSONValue): Boolean; virtual;
+{$IF not defined(FPC) and not defined(USEDBX) and not defined(USEJDO)}
+    // Keys of a JSON object, used by the generated dictionaries; only available with System.JSON
+    function ObjKeys(JObj: TJSONValue): TArray<string>; virtual;
+{$IFEND}
 
     // methods for JSON array manipulation
     procedure ArrayAdd(JArr: TJSONValue; Value: TJSONValue); virtual;
@@ -482,6 +486,17 @@ begin
   {$ENDIF}
 {$ENDIF}
 end;
+
+{$IF not defined(FPC) and not defined(USEDBX) and not defined(USEJDO)}
+function TJsonWrapper.ObjKeys(JObj: TJSONValue): TArray<string>;
+var
+  I: Integer;
+begin
+  SetLength(Result, TJSONObject(JObj).Count);
+  for I := 0 to High(Result) do
+    Result[I] := TJSONObject(JObj).Pairs[I].JsonString.Value;
+end;
+{$IFEND}
 
 function TJsonWrapper.ObjContains(JObj: TJSONValue; const Name: string; out Value: TJSONValue): Boolean;
 {$IFDEF USEDBX}

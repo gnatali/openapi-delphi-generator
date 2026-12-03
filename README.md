@@ -189,7 +189,8 @@ Example of configuration file (property names are not case sensitive, unknown pr
 
 * Operations that cannot be imported (for example a request body that is not JSON, such as `multipart/form-data`) are skipped and a `Warning:` line is displayed for each of them.
 * Parameters declared at path level are added to every operation of the path, and `$ref` to `components/requestBodies`, `components/responses` and `components/parameters` (`#/parameters` and `#/responses` in Swagger 2.0) are resolved.
-* `anyOf` is handled like `oneOf` (the first schema is used). OpenAPI 3.1 documents are processed as OpenAPI 3.0 with a warning, so only the constructs supported by 3.0 are taken into account.
+* `anyOf` is handled like `oneOf` (the first schema that is not `null` is used). OpenAPI 3.1 documents are processed as OpenAPI 3.0 with a warning; of the 3.1 constructs, type lists (`["string", "null"]`), `null` branches and `prefixItems` are understood.
+* A tuple (`prefixItems`) becomes a list whose items are the union of the fields of all the tuple items (a field is required only if it is required in every item; an integer and a number give a number). An object with `additionalProperties` becomes a dictionary class (`TDictionary<string, V>`, or `TObjectDictionary<string, V>` when the values are objects or lists). The generated JSON code enumerates the keys of a JSON object with `JsonWrapper.ObjKeys`, which `Dist/OpenApiJson.pas` provides for System.JSON only.
 
 ## License
 

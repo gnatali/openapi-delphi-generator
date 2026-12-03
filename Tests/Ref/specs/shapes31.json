@@ -1,0 +1,106 @@
+{
+  "openapi": "3.1.0",
+  "info": { "title": "Shapes", "version": "1.0.0" },
+  "servers": [ { "url": "https://shapes.example.com/api" } ],
+  "tags": [ { "name": "building" } ],
+  "paths": {
+    "/buildings/{id}": {
+      "get": {
+        "tags": [ "building" ],
+        "operationId": "getBuilding",
+        "summary": "Returns a building with its floors, prices and rooms.",
+        "parameters": [ { "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } } ],
+        "responses": {
+          "200": {
+            "description": "The building.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Building" } } }
+          }
+        }
+      }
+    },
+    "/buildings/estimate": {
+      "post": {
+        "tags": [ "building" ],
+        "operationId": "estimateBuilding",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EstimateRequest" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "Estimated costs by label.",
+            "content": { "application/json": { "schema": { "type": "object", "additionalProperties": { "type": "number" } } } }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Building": {
+        "type": "object",
+        "required": [ "name", "floors" ],
+        "properties": {
+          "name": { "type": "string" },
+          "comment": { "type": [ "string", "null" ] },
+          "owner": { "anyOf": [ { "$ref": "#/components/schemas/Owner" }, { "type": "null" } ] },
+          "floors": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "prefixItems": [
+                { "$ref": "#/components/schemas/Structure" },
+                { "$ref": "#/components/schemas/Finish" }
+              ],
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "prices": { "type": "object", "additionalProperties": { "type": "number" } },
+          "labels": { "type": "object", "additionalProperties": { "type": "string" } },
+          "rooms": { "type": "object", "additionalProperties": { "$ref": "#/components/schemas/Room" } },
+          "zones": {
+            "type": "object",
+            "additionalProperties": { "type": "array", "items": { "$ref": "#/components/schemas/Room" } }
+          }
+        }
+      },
+      "Owner": {
+        "type": "object",
+        "properties": { "name": { "type": "string" } }
+      },
+      "Structure": {
+        "type": "object",
+        "required": [ "area", "height" ],
+        "properties": {
+          "area": { "type": "number" },
+          "height": { "type": "integer" },
+          "material": { "type": "string" }
+        }
+      },
+      "Finish": {
+        "type": "object",
+        "required": [ "area" ],
+        "properties": {
+          "area": { "type": "integer" },
+          "color": { "type": "string" },
+          "material": { "type": "string" }
+        }
+      },
+      "Room": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string" },
+          "surface": { "type": "number" }
+        }
+      },
+      "EstimateRequest": {
+        "type": "object",
+        "properties": {
+          "building": { "$ref": "#/components/schemas/Building" },
+          "counts": { "type": "object", "additionalProperties": { "type": "integer" } }
+        }
+      }
+    }
+  }
+}

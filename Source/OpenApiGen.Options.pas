@@ -48,6 +48,7 @@ type
     FClassNaming: TNamingOptions;
     FPropNaming: TNamingOptions;
     FFieldNaming: TNamingOptions;
+    FKeyTypes: TNamingOptions;
     FAddXmlDoc: Boolean;
   public
     constructor Create;
@@ -55,6 +56,9 @@ type
     property ClassNaming: TNamingOptions read FClassNaming;
     property PropNaming: TNamingOptions read FPropNaming;
     property FieldNaming: TNamingOptions read FFieldNaming;
+    /// <summary>Type des cles d'un dictionnaire (D32) : "Schema.propriete" ou nom du dictionnaire -> String ou Integer.
+    /// Utilise Mapping et Require seulement ; une entree jamais utilisee est une erreur du mode parametrage.</summary>
+    property KeyTypes: TNamingOptions read FKeyTypes;
     property AddXmlDoc: Boolean read FAddXmlDoc write FAddXmlDoc;
   end;
 
@@ -215,6 +219,7 @@ begin
   FClassNaming := TNamingOptions.Create;
   FPropNaming := TNamingOptions.Create;
   FFieldNaming := TNamingOptions.Create;
+  FKeyTypes := TNamingOptions.Create;
 
   // Defaults
   FClassNaming.PascalCase := True;
@@ -230,6 +235,7 @@ end;
 
 destructor TDtoOptions.Destroy;
 begin
+  FKeyTypes.Free;
   FFieldNaming.Free;
   FPropNaming.Free;
   FClassNaming.Free;
