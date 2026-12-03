@@ -262,6 +262,48 @@ begin
   SelectAndPrune(Root, Selection.Keys, Selection.All, Reach);
 end;
 
+// Mode parametrage (M6b) : une entree des tables de noms ou des noms de parametres d'un endpoint que la
+// generation n'a jamais utilisee est une erreur (E-MAPPING-INUTILE), une par entree.
+procedure CheckUnusedMappings(Options: TBuilderOptions);
+var
+  Reported: Boolean;
+
+  procedure Report(const Text, Key, JsonPath: string);
+  var
+    Msg: TLogMessage;
+  begin
+    Msg := MakeLogMessage(llError, Text);
+    Msg.Code := 'E-MAPPING-INUTILE';
+    Msg.EndpointKey := Key;
+    Msg.JsonPath := JsonPath;
+    GetLogger.Log(Msg);
+    Reported := True;
+  end;
+
+  procedure CheckTable(Naming: TNamingOptions; const Table: string);
+  var
+    Name: string;
+  begin
+    for Name in Naming.UnusedRequired do
+      Report(Format('names.%s: the entry "%s" is never used by the generated code', [Table, Name]), '', 'names.' + Table + '.' + Name);
+  end;
+
+var
+  Pair: TPair<string, TEndpointNames>;
+  Name: string;
+begin
+  Reported := False;
+  CheckTable(Options.ServiceOptions.ServiceNaming, 'service');
+  CheckTable(Options.ServiceOptions.MethodNaming, 'method');
+  CheckTable(Options.ServiceOptions.ParamNaming, 'param');
+  CheckTable(Options.DtoOptions.ClassNaming, 'schema');
+  for Pair in Options.ServiceOptions.EndpointNames do
+    for Name in Pair.Value.UnusedParams do
+      Report(Format('The parameter "%s" is not a parameter of this endpoint', [Name]), Pair.Key, 'params.' + Name);
+  if Reported then
+    raise EReportedError.Create('Unused name table entries');
+end;
+
 function GenerateFiles(const Request: TGenRequest): TArray<TGeneratedFile>;
 var
   Root: TJSONObject;
@@ -288,6 +330,8 @@ begin
         else
           raise Exception.Create('Unsupported OpenAPI version');
         end;
+        if Coded then
+          CheckUnusedMappings(Request.Options);
       except
         on E: EGeneratorError do
         begin

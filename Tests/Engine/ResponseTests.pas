@@ -249,6 +249,34 @@ begin
     and (FirstError(R) = 'E-MAPPING-INUTILE'), 'schemaReplacements : nom absent du document = E-MAPPING-INUTILE');
 end;
 
+// Substitution de type (D44) : un schema partage par un parametre, un corps et une reponse est remplace partout
+procedure TestTypeSubstitution;
+const
+  Schemas =
+    '''StairAngle'':{''enum'':[''0'',''90'']},' +
+    '''S'':{''type'':''object'',''properties'':{''angle'':{''$ref'':''#/components/schemas/StairAngle''}}},' +
+    '''T'':{''type'':''object'',''properties'':{''angle'':{''$ref'':''#/components/schemas/StairAngle''}}}';
+var
+  R: TGenResult;
+  Paths, Dtos, Client: string;
+begin
+  Paths := '''/s'':{''get'':{''operationId'':''getS'',''parameters'':[{''name'':''angle'',''in'':''query'',''schema'':{''$ref'':''#/components/schemas/StairAngle''}}],' +
+    '''responses'':{''200'':{''description'':''ok'',''content'':{''application/json'':{''schema'':{''$ref'':''#/components/schemas/S''}}}}}}},' +
+    '''/t'':{''post'':{''operationId'':''postT'',''requestBody'':{''content'':{''application/json'':{''schema'':{''$ref'':''#/components/schemas/T''}}}},' +
+    '''responses'':{''200'':{''description'':''ok'',''content'':{''application/json'':{''schema'':{''$ref'':''#/components/schemas/S''}}}}}}}';
+
+  Check(Adapt(Doc(Paths, Schemas), [], [], [], R, ['GET /s', 'POST /t']), 'sans remplacement : generation');
+  Check(Pos('TStairAngle = class', FileText(R.Files, 'DemoDtos.pas')) > 0, 'sans remplacement : l''enumeration sans type devient une classe');
+
+  Check(Adapt(Doc(Paths, Schemas), [Frag('''StairAngle'':{''type'':''string''}')], [], ['StairAngle'], R, ['GET /s', 'POST /t']),
+    'StairAngle remplace par une chaine : generation');
+  Dtos := FileText(R.Files, 'DemoDtos.pas');
+  Client := FileText(R.Files, 'DemoClient.pas');
+  Check((Pos('TStairAngle', Dtos + Client) = 0), 'StairAngle remplace : plus de classe TStairAngle ni dans les DTO ni dans le client');
+  Check(Pos('Angle: string', Dtos) > 0, 'StairAngle remplace : propriete des DTO de reponse et de corps de type chaine');
+  Check(Pos('Angle: string', Client) > 0, 'StairAngle remplace : parametre de methode de type chaine');
+end;
+
 procedure TestErrors;
 var
   R: TGenResult;
@@ -404,6 +432,7 @@ begin
   TestSharedAndOrphan;
   TestEnrich;
   TestReplacementsAndCollisions;
+  TestTypeSubstitution;
   TestErrors;
   TestSettingsKeys;
   TestProjectWithFragment;

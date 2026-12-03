@@ -9,8 +9,9 @@ unit OpenApiGen.Settings;
     "targets": [ { "name": "V3", "outputDir": "out",
                    "units": { "client": "A.Client", "model": "A.Modele", "json": "A.Json" },
                    "interfaceGuids": { "IStoreService": "{GUID}" },
+                   "names": { "service": {}, "method": {}, "param": {}, "schema": {} },
                    "responseFragments": [ "fragment.json" ], "schemaReplacements": [ "Name" ],
-                   "endpoints": "all" | [ { "key": "GET /pets/{id}",
+                   "endpoints": "all" | [ { "key": "GET /pets/{id}", "service": "S", "method": "M", "params": { "rest_name": "Nom" },
                                               "response": { "schema": "Name", "mode": "replace|enrich" } } ] } ] }
   Les chemins sont relatifs au dossier du fichier de parametrage. *)
 
@@ -24,6 +25,19 @@ const
   SettingsVersion = 1;
 
 type
+  TNamePair = record
+    Name: string;
+    Value: string;
+  end;
+
+  /// <summary>Noms imposes a un endpoint (M6b) : service, methode, parametres (nom REST -> nom Delphi).</summary>
+  TEndpointNameSettings = record
+    Key: string;
+    Service: string;
+    Method: string;
+    Params: TArray<TNamePair>;
+  end;
+
   TTargetSettings = class
   strict private
     FInterfaceGuids: TStringMapping;
@@ -50,6 +64,12 @@ type
     ResponseFragments: TArray<string>;
     SchemaReplacements: TArray<string>;
     Responses: TArray<TResponseAdaptation>;
+    /// <summary>Tables de noms de la cible (M6b) : nom du swagger -> nom Delphi final.</summary>
+    NamesService: TArray<TNamePair>;
+    NamesMethod: TArray<TNamePair>;
+    NamesParam: TArray<TNamePair>;
+    NamesSchema: TArray<TNamePair>;
+    EndpointNames: TArray<TEndpointNameSettings>;
     constructor Create;
     destructor Destroy; override;
     property InterfaceGuids: TStringMapping read FInterfaceGuids;
@@ -126,6 +146,9 @@ end;
 function TSettings.BuildOptions(Target: TTargetSettings): TBuilderOptions;
 var
   Pair: TPair<string, string>;
+  Item: TNamePair;
+  EndpointItem: TEndpointNameSettings;
+  Names: TEndpointNames;
 begin
   Result := TBuilderOptions.Create;
   try
@@ -149,6 +172,23 @@ begin
       Result.UsedUnits.Json := Target.UsesJson;
     for Pair in Target.InterfaceGuids do
       Result.ServiceOptions.InterfaceGuids.AddOrSetValue(Pair.Key, Pair.Value);
+    for Item in Target.NamesService do
+      Result.ServiceOptions.ServiceNaming.Require(Item.Name, Item.Value);
+    for Item in Target.NamesMethod do
+      Result.ServiceOptions.MethodNaming.Require(Item.Name, Item.Value);
+    for Item in Target.NamesParam do
+      Result.ServiceOptions.ParamNaming.Require(Item.Name, Item.Value);
+    for Item in Target.NamesSchema do
+      Result.DtoOptions.ClassNaming.Require(Item.Name, Item.Value);
+    for EndpointItem in Target.EndpointNames do
+    begin
+      Names := TEndpointNames.Create;
+      Result.ServiceOptions.EndpointNames.Add(EndpointItem.Key, Names);
+      Names.Service := EndpointItem.Service;
+      Names.Method := EndpointItem.Method;
+      for Item in EndpointItem.Params do
+        Names.Params.AddOrSetValue(Item.Name, Item.Value);
+    end;
   except
     Result.Free;
     raise;
@@ -209,7 +249,7 @@ begin
       Fail('E-PARAM-ILLISIBLE', Format('Missing key "%s"', [Join(Path, Name)]), Join(Path, Name));
     Exit;
   end;
-  if not (Value is TJSONString) then
+  if (not (Value is TJSONString)) or (Value is TJSONNumber) then
     Fail('E-PARAM-ILLISIBLE', Format('"%s" must be a string', [Join(Path, Name)]), Join(Path, Name));
   Result := TJSONString(Value).Value;
   if Required and (Result = '') then
@@ -236,6 +276,30 @@ begin
       (Trim(TJSONString(TJSONArray(Value).Items[I]).Value) = '') then
       Fail('E-PARAM-ILLISIBLE', Format('"%s" must be a non-empty string', [ItemPath]), ItemPath);
     Result[I] := Trim(TJSONString(TJSONArray(Value).Items[I]).Value);
+  end;
+end;
+
+// Table "nom du swagger" -> "nom Delphi final" : valeurs chaine non vides
+function GetNameTable(Obj: TJSONObject; const Path, Name: string): TArray<TNamePair>;
+var
+  Table: TJSONObject;
+  I: Integer;
+  ItemPath: string;
+  Value: TJSONValue;
+begin
+  Result := nil;
+  if Obj.GetValue(Name) = nil then
+    Exit;
+  Table := AsObject(Obj.GetValue(Name), Join(Path, Name));
+  SetLength(Result, Table.Count);
+  for I := 0 to Table.Count - 1 do
+  begin
+    ItemPath := Join(Join(Path, Name), Table.Pairs[I].JsonString.Value);
+    Value := Table.Pairs[I].JsonValue;
+    if (not (Value is TJSONString)) or (Value is TJSONNumber) or (Trim(TJSONString(Value).Value) = '') then
+      Fail('E-PARAM-ILLISIBLE', Format('"%s" must be a non-empty string', [ItemPath]), ItemPath);
+    Result[I].Name := Table.Pairs[I].JsonString.Value;
+    Result[I].Value := Trim(TJSONString(Value).Value);
   end;
 end;
 
@@ -269,6 +333,8 @@ var
   Logical: TDictionary<string, string>;
   Other: string;
   Adaptation: TResponseAdaptation;
+  NameSettings: TEndpointNameSettings;
+  NameList: TList<TEndpointNameSettings>;
 begin
   Target.SelectAll := False;
   if Value = nil then
@@ -286,6 +352,7 @@ begin
   Arr := TJSONArray(Value);
   Keys := TList<string>.Create;
   Adaptations := TList<TResponseAdaptation>.Create;
+  NameList := TList<TEndpointNameSettings>.Create;
   Seen := TDictionary<string, string>.Create;
   Logical := TDictionary<string, string>.Create;
   try
@@ -293,7 +360,7 @@ begin
     begin
       ItemPath := Format('%s[%d]', [Path, I]);
       Entry := AsObject(Arr.Items[I], ItemPath);
-      CheckKeys(Entry, ItemPath, ['key', 'response']);
+      CheckKeys(Entry, ItemPath, ['key', 'response', 'service', 'method', 'params']);
       Key := GetString(Entry, ItemPath, 'key', True);
       if not TryNormalizeKey(Key, Normalized) then
         Fail('E-PARAM-ILLISIBLE', Format('"%s": "%s" is not of the form "METHOD /path"', [Join(ItemPath, 'key'), Key]), Join(ItemPath, 'key'));
@@ -307,6 +374,13 @@ begin
       Seen.Add(Normalized, '');
       Logical.Add(LogicalKey(Normalized), Normalized);
       Keys.Add(Normalized);
+      NameSettings := Default(TEndpointNameSettings);
+      NameSettings.Key := Normalized;
+      NameSettings.Service := GetString(Entry, ItemPath, 'service', False);
+      NameSettings.Method := GetString(Entry, ItemPath, 'method', False);
+      NameSettings.Params := GetNameTable(Entry, ItemPath, 'params');
+      if (NameSettings.Service <> '') or (NameSettings.Method <> '') or (Length(NameSettings.Params) > 0) then
+        NameList.Add(NameSettings);
       if Entry.GetValue('response') <> nil then
       begin
         ReadResponse(Entry.GetValue('response'), Join(ItemPath, 'response'), Adaptation);
@@ -316,7 +390,9 @@ begin
     end;
     Target.Keys := Keys.ToArray;
     Target.Responses := Adaptations.ToArray;
+    Target.EndpointNames := NameList.ToArray;
   finally
+    NameList.Free;
     Adaptations.Free;
     Logical.Free;
     Seen.Free;
@@ -326,11 +402,11 @@ end;
 
 procedure ReadTarget(Target: TTargetSettings; Obj: TJSONObject; const Path: string);
 var
-  Units, Guids, Output, UsesObj: TJSONObject;
+  Units, Guids, Output, UsesObj, Names: TJSONObject;
   I: Integer;
   GuidPath: string;
 begin
-  CheckKeys(Obj, Path, ['name', 'outputDir', 'units', 'output', 'uses', 'interfaceGuids', 'responseFragments', 'schemaReplacements', 'endpoints']);
+  CheckKeys(Obj, Path, ['name', 'outputDir', 'units', 'output', 'uses', 'interfaceGuids', 'responseFragments', 'schemaReplacements', 'names', 'endpoints']);
   Target.Name := GetString(Obj, Path, 'name', True);
   Target.OutputDir := GetString(Obj, Path, 'outputDir', True);
 
@@ -380,6 +456,16 @@ begin
         Fail('E-PARAM-ILLISIBLE', Format('"%s" must be a string', [GuidPath]), GuidPath);
       Target.InterfaceGuids.AddOrSetValue(Guids.Pairs[I].JsonString.Value, TJSONString(Guids.Pairs[I].JsonValue).Value);
     end;
+  end;
+
+  if Obj.GetValue('names') <> nil then
+  begin
+    Names := AsObject(Obj.GetValue('names'), Join(Path, 'names'));
+    CheckKeys(Names, Join(Path, 'names'), ['service', 'method', 'param', 'schema']);
+    Target.NamesService := GetNameTable(Names, Join(Path, 'names'), 'service');
+    Target.NamesMethod := GetNameTable(Names, Join(Path, 'names'), 'method');
+    Target.NamesParam := GetNameTable(Names, Join(Path, 'names'), 'param');
+    Target.NamesSchema := GetNameTable(Names, Join(Path, 'names'), 'schema');
   end;
 
   Target.ResponseFragments := GetStringList(Obj, Path, 'responseFragments');

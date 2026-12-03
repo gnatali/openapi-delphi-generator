@@ -24,6 +24,7 @@ type
     FObjectTypes: TDictionary<string, IMetaType>;
     FObjectSources: TDictionary<string, string>;
     FStrict: Boolean;
+    FCurrentNames: TEndpointNames;
     function SchemaFingerprint(Schema: TObjectSchema): string;
   strict private
     FOnGetMethodName: TGetIdentifierProc;
@@ -38,6 +39,12 @@ type
     function BuildOperationName(const Path, HttpMethod: string): string;
 
     function ProcessNaming(const S: string; Options: TNamingOptions): string;
+    /// <summary>Annonce l'endpoint analyse : les noms imposes par le parametrage (M6b) lui sont appliques.</summary>
+    procedure BeginEndpoint(const HttpMethod, Path: string);
+    /// <summary>Remplace service et methode par ceux que le parametrage impose a l'endpoint courant.</summary>
+    procedure ApplyEndpointNames(var ServiceName, MethodName: string);
+    /// <summary>Nom Delphi d'un parametre : nom impose pour l'endpoint courant, sinon table et regles de nommage.</summary>
+    function ParamCodeName(const RestName: string): string;
     procedure DoGetPropName(var PropName: string; const Original: string);
     procedure DoGetFieldName(var FieldName: string; const Original: string);
     procedure DoGetMethodName(var MethodName: string; const Original: string);
@@ -543,8 +550,10 @@ begin
 end;
 
 function TOpenApiCustomAnalyzer.ProcessNaming(const S: string; Options: TNamingOptions): string;
+var
+  Mapped: string;
 begin
-  if Options.Mapping.TryGetValue(S, Result) then
+  if Options.TryMap(S, Result) then
     Exit;
 
   Result := ToId(S);
@@ -555,8 +564,30 @@ begin
   if TDelphiCodeGenerator.IsReservedWord(Result) then
     Result := '&' + Result;
 
-  if Options.Mapping.ContainsKey(Result) then
-    Result := Options.Mapping[Result];
+  if Options.TryMap(Result, Mapped) then
+    Result := Mapped;
+end;
+
+procedure TOpenApiCustomAnalyzer.BeginEndpoint(const HttpMethod, Path: string);
+begin
+  if not FOptions.ServiceOptions.EndpointNames.TryGetValue(EndpointKey(HttpMethod, Path), FCurrentNames) then
+    FCurrentNames := nil;
+end;
+
+procedure TOpenApiCustomAnalyzer.ApplyEndpointNames(var ServiceName, MethodName: string);
+begin
+  if FCurrentNames = nil then
+    Exit;
+  if FCurrentNames.Service <> '' then
+    ServiceName := FCurrentNames.Service;
+  if FCurrentNames.Method <> '' then
+    MethodName := FCurrentNames.Method;
+end;
+
+function TOpenApiCustomAnalyzer.ParamCodeName(const RestName: string): string;
+begin
+  if (FCurrentNames = nil) or not FCurrentNames.TryParam(RestName, Result) then
+    Result := ProcessNaming(RestName, Options.ServiceOptions.ParamNaming);
 end;
 
 function TOpenApiCustomAnalyzer.ToId(const S: string): string;

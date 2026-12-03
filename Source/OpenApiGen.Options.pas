@@ -27,9 +27,17 @@ type
     FPascalCase: Boolean;
     FFormatString: string;
     FMapping: TStringMapping;
+    FRequired: TList<string>;
+    FUsed: TDictionary<string, Boolean>;
   public
     constructor Create;
     destructor Destroy; override;
+    /// <summary>Cherche Key dans Mapping et note l'entree comme utilisee (controle E-MAPPING-INUTILE, M6b).</summary>
+    function TryMap(const Key: string; out Value: string): Boolean;
+    /// <summary>Ajoute une entree de table du parametrage : elle doit etre utilisee par la generation.</summary>
+    procedure Require(const Key, Value: string);
+    /// <summary>Entrees ajoutees par Require et jamais utilisees.</summary>
+    function UnusedRequired: TArray<string>;
     property FormatString: string read FFormatString write FFormatString;
     property PascalCase: Boolean read FPascalCase write FPascalCase;
     property Mapping: TStringMapping read FMapping;
@@ -50,8 +58,24 @@ type
     property AddXmlDoc: Boolean read FAddXmlDoc write FAddXmlDoc;
   end;
 
+  /// <summary>Noms imposes pour un endpoint (jalon M6b) : service, methode et parametres (nom REST -> nom Delphi final).</summary>
+  TEndpointNames = class
+  private
+    FParams: TStringMapping;
+    FUsedParams: TDictionary<string, Boolean>;
+  public
+    Service: string;
+    Method: string;
+    constructor Create;
+    destructor Destroy; override;
+    function TryParam(const RestName: string; out CodeName: string): Boolean;
+    function UnusedParams: TArray<string>;
+    property Params: TStringMapping read FParams;
+  end;
+
   TServiceOptions = class
   private
+    FEndpointNames: TObjectDictionary<string, TEndpointNames>;
     FMethodNaming: TNamingOptions;
     FServiceNaming: TNamingOptions;
     FInterfaceNaming: TNamingOptions;
@@ -71,6 +95,8 @@ type
     property SolvingMode: TServiceSolvingMode read FSolvingMode write FSolvingMode;
     property InterfaceGuids: TStringMapping read FInterfaceGuids;
     property AddXmlDoc: Boolean read FAddXmlDoc write FAddXmlDoc;
+    /// <summary>Noms imposes par endpoint, indexes par cle normalisee (D13). Renseigne par le parametrage seulement.</summary>
+    property EndpointNames: TObjectDictionary<string, TEndpointNames> read FEndpointNames;
   end;
 
   TGeneratorOptions = class
@@ -206,6 +232,7 @@ end;
 constructor TServiceOptions.Create;
 begin
   inherited Create;
+  FEndpointNames := TObjectDictionary<string, TEndpointNames>.Create([doOwnsValues]);
   FInterfaceGuids := TStringMapping.Create;
   FMethodNaming := TNamingOptions.Create;
   FInterfaceNaming := TNamingOptions.Create;
@@ -237,7 +264,48 @@ begin
   FServiceNaming.Free;
   FClassNaming.Free;
   FParamNaming.Free;
+  FEndpointNames.Free;
   inherited;
+end;
+
+{ TEndpointNames }
+
+constructor TEndpointNames.Create;
+begin
+  inherited Create;
+  FParams := TStringMapping.Create;
+  FUsedParams := TDictionary<string, Boolean>.Create;
+end;
+
+destructor TEndpointNames.Destroy;
+begin
+  FUsedParams.Free;
+  FParams.Free;
+  inherited;
+end;
+
+function TEndpointNames.TryParam(const RestName: string; out CodeName: string): Boolean;
+begin
+  Result := FParams.TryGetValue(RestName, CodeName);
+  if Result then
+    FUsedParams.AddOrSetValue(RestName, True);
+end;
+
+function TEndpointNames.UnusedParams: TArray<string>;
+var
+  Key: string;
+  List: TList<string>;
+begin
+  List := TList<string>.Create;
+  try
+    for Key in FParams.Keys do
+      if not FUsedParams.ContainsKey(Key) then
+        List.Add(Key);
+    List.Sort;
+    Result := List.ToArray;
+  finally
+    List.Free;
+  end;
 end;
 
 { TNamingOptions }
@@ -246,12 +314,47 @@ constructor TNamingOptions.Create;
 begin
   inherited Create;
   FMapping := TStringMapping.Create;
+  FRequired := TList<string>.Create;
+  FUsed := TDictionary<string, Boolean>.Create;
 end;
 
 destructor TNamingOptions.Destroy;
 begin
+  FUsed.Free;
+  FRequired.Free;
   FMapping.Free;
   inherited;
+end;
+
+function TNamingOptions.TryMap(const Key: string; out Value: string): Boolean;
+begin
+  Result := FMapping.TryGetValue(Key, Value);
+  if Result then
+    FUsed.AddOrSetValue(Key, True);
+end;
+
+procedure TNamingOptions.Require(const Key, Value: string);
+begin
+  FMapping.AddOrSetValue(Key, Value);
+  if not FRequired.Contains(Key) then
+    FRequired.Add(Key);
+end;
+
+function TNamingOptions.UnusedRequired: TArray<string>;
+var
+  Key: string;
+  List: TList<string>;
+begin
+  List := TList<string>.Create;
+  try
+    for Key in FRequired do
+      if not FUsed.ContainsKey(Key) then
+        List.Add(Key);
+    List.Sort;
+    Result := List.ToArray;
+  finally
+    List.Free;
+  end;
 end;
 
 { TBuilderOptions }

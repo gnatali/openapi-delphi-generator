@@ -187,7 +187,7 @@ end;
 procedure TOpenApiAnalyzer.BuildMetaParam(MetaParam: TMetaParam; Param: TParameter; const MethodName: string);
 begin
   MetaParam.RestName := Param.Name;
-  MetaParam.CodeName := ProcessNaming(Param.Name, Options.ServiceOptions.ParamNaming);
+  MetaParam.CodeName := ParamCodeName(Param.Name);
   case Param.&In of
     piBody:
       begin
@@ -319,6 +319,8 @@ begin
   // Solve names
   DoGetServiceName(ServiceName, ServiceName);
   DoGetMethodName(MethodName, OperationName);
+  BeginEndpoint(HttpMethod, Path);
+  ApplyEndpointNames(ServiceName, MethodName);
 
   if MustExcludeMethod(ServiceName, MethodName) then
     Exit;

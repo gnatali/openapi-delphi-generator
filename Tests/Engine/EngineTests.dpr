@@ -36,6 +36,7 @@ uses
   SettingsTests in 'SettingsTests.pas',
   EditorTests in 'EditorTests.pas',
   ResponseTests in 'ResponseTests.pas',
+  NameTests in 'NameTests.pas',
   OpenApiGui.Session in '..\..\Gui\OpenApiGui.Session.pas',
   SessionTests in 'SessionTests.pas',
   OutputTests in 'OutputTests.pas';
@@ -186,6 +187,7 @@ begin
     RunSettingsTests;
     RunEditorTests;
   RunResponseTests;
+  RunNameTests;
     RunSessionTests;
     RunOutputTests;
   except

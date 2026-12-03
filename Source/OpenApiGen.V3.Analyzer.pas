@@ -165,7 +165,7 @@ begin
 
             BodyParamName := 'Body';
             MetaParam.RestName := BodyParamName;
-            MetaParam.CodeName := ProcessNaming(MetaParam.RestName, Options.ServiceOptions.ParamNaming);
+            MetaParam.CodeName := ParamCodeName(MetaParam.RestName);
             MetaParam.ParamType := MetaTypeFromSchema(ContentPair.Value.Schema, Method.CodeName + 'Input', TListType.ltAuto);
             MetaParam.Location := TParamLocation.plBody;
           end;
@@ -249,7 +249,7 @@ begin
     raise EOpenApiAnalyzerException.CreateFmt('%s.%s: content property not supported', [MethodName, Param.Name]);
 
   MetaParam.RestName := Param.Name;
-  MetaParam.CodeName := ProcessNaming(Param.Name, Options.ServiceOptions.ParamNaming);
+  MetaParam.CodeName := ParamCodeName(Param.Name);
   case Param.&In of
     piQuery:
       begin
@@ -403,6 +403,8 @@ begin
   // Solve names
   DoGetServiceName(ServiceName, ServiceName);
   DoGetMethodName(MethodName, OperationName);
+  BeginEndpoint(HttpMethod, Path);
+  ApplyEndpointNames(ServiceName, MethodName);
 
   if MustExcludeMethod(ServiceName, MethodName) then
     Exit;
