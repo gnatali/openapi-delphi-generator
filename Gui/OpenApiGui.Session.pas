@@ -26,6 +26,12 @@ type
     Summary: string;
     /// <summary>Cle cochee dans le parametrage mais absente du swagger (D10).</summary>
     Missing: Boolean;
+    HttpMethod: string;
+    Path: string;
+    /// <summary>Premier tag de l'operation (vide si elle n'en a pas).</summary>
+    Tag: string;
+    /// <summary>Noms des parametres dans le swagger ("Body" pour le corps).</summary>
+    Params: TArray<string>;
   end;
 
   TGuiSession = class
@@ -36,6 +42,12 @@ type
     FSwaggerEndpoints: TArray<TEndpointInfo>;
     FSwaggerLoaded: Boolean;
     FSwaggerMessages: TArray<TLogMessage>;
+    FSchemas: TArray<string>;
+    FNames: TDictionary<string, TDefaultNames>;
+    FNamesTarget: Integer;
+    FNamesTagMode: Boolean;
+    FNamesValid: Boolean;
+    procedure InvalidateNames;
     function BaseDir: string;
     function SwaggerPath: string;
     function CheckedKeys(Target: Integer): TArray<string>;
@@ -83,6 +95,31 @@ type
     /// <summary>Coche ou decoche. Refuse (False) si un autre cible possede deja l'endpoint.</summary>
     function SetChecked(Target: Integer; const Key: string; Checked: Boolean): Boolean;
     function CheckedCount(Target: Integer): Integer;
+    /// <summary>Coche ou decoche plusieurs endpoints d'un coup (ceux d'une autre cible sont ignores a la coche).
+    /// Rend le nombre d'endpoints dont l'etat a change.</summary>
+    function SetCheckedMany(Target: Integer; const Keys: TArray<string>; Checked: Boolean): Integer;
+    /// <summary>Parmi Keys, ceux dont le decochage supprimerait des donnees annexes.</summary>
+    function KeysLosingData(Target: Integer; const Keys: TArray<string>): TArray<string>;
+    /// <summary>Tags des endpoints du swagger, dans l'ordre ; le premier element est "" s'il y a des operations sans tag.</summary>
+    function Tags: TArray<string>;
+    /// <summary>Noms des schemas du swagger.</summary>
+    function SchemaNames: TArray<string>;
+    /// <summary>Calcule les noms Delphi finals des endpoints de la cible (generation en memoire du texte courant).
+    /// Faux si la generation est impossible (le parametrage est incomplet ou invalide) : les noms restent inconnus.</summary>
+    function RefreshNames(Target: Integer): Boolean;
+    /// <summary>Les noms de Target sont calcules et a jour (aucune modification depuis RefreshNames).</summary>
+    function NamesFresh(Target: Integer): Boolean;
+    /// <summary>Service.Methode (ou Methode seule hors mode a tags) tel qu'il sera genere ; vide si inconnu. Explicit est vrai
+    /// quand la methode est ecrite dans le parametrage (sinon c'est le nom par defaut, pas encore fige).</summary>
+    function DelphiName(Target: Integer; const Key: string; out Explicit: Boolean): string;
+    /// <summary>Nom par defaut du service (Field = "service") ou de la methode ("method") d'un endpoint ; vide si inconnu.</summary>
+    function DefaultOf(Target: Integer; const Key, Field: string): string;
+    /// <summary>Noms par defaut des parametres de l'endpoint, une ligne "nom_rest=NomDelphi" par parametre.</summary>
+    function DefaultParams(Target: Integer; const Key: string): string;
+    /// <summary>Ecrit dans le parametrage les noms par defaut absents (service en mode a tags, methode, parametres) de
+    /// l'endpoint Key, ou de tous ceux de la cible si Key est vide. Les valeurs existantes ne changent jamais.
+    /// Rend le nombre de cles ajoutees ; les noms sont recalcules d'abord.</summary>
+    function CompleteNames(Target: Integer; const Key: string = ''): Integer;
 
     /// <summary>Genere (pmGenerate) ou verifie (pmCheck) les cibles du fichier ENREGISTRE.</summary>
     function Run(Mode: TProjectMode): TProjectResult;
@@ -167,12 +204,20 @@ constructor TGuiSession.Create;
 begin
   inherited Create;
   FEditor := TSettingsEditor.Create;
+  FNames := TDictionary<string, TDefaultNames>.Create;
+  FNamesTarget := -1;
 end;
 
 destructor TGuiSession.Destroy;
 begin
+  FNames.Free;
   FEditor.Free;
   inherited;
+end;
+
+procedure TGuiSession.InvalidateNames;
+begin
+  FNamesValid := False;
 end;
 
 function TGuiSession.Loaded: Boolean;
@@ -239,6 +284,7 @@ begin
   end;
   FEditor.Free;
   FEditor := Next;
+  InvalidateNames;
   FFileName := TPath.GetFullPath(FileName);
   FSavedText := FEditor.Text;
   ReloadSwagger;
@@ -259,6 +305,7 @@ end;
 procedure TGuiSession.ApplyText(const NewText: string);
 begin
   FEditor.LoadFromText(NewText);
+  InvalidateNames;
   ReloadSwagger;
 end;
 
@@ -274,7 +321,9 @@ var
 begin
   FSwaggerEndpoints := nil;
   FSwaggerMessages := nil;
+  FSchemas := nil;
   FSwaggerLoaded := False;
+  InvalidateNames;
   if (not FEditor.Loaded) or (FEditor.SwaggerFile = '') then
     Exit;
   Request := Default(TGenRequest);
@@ -282,6 +331,7 @@ begin
   Listing := ListEndpointsOf(Request);
   FSwaggerLoaded := Listing.Success;
   FSwaggerEndpoints := Listing.Endpoints;
+  FSchemas := Listing.Schemas;
   FSwaggerMessages := Listing.Messages;
 end;
 
@@ -339,6 +389,10 @@ begin
       Row.Key := Info.Key;
       Row.OperationId := Info.OperationId;
       Row.Summary := Info.Summary;
+      Row.HttpMethod := Info.HttpMethod;
+      Row.Path := Info.Path;
+      Row.Tag := Info.Tag;
+      Row.Params := Info.Params;
       List.Add(Row);
       InSwagger.AddOrSetValue(Info.Key, True);
     end;
@@ -407,6 +461,7 @@ begin
   Choice := Default(TEndpointChoice);
   Choice.Keys := Keys;
   FEditor.SetEndpoints(Target, Choice);
+  InvalidateNames;
   Result := True;
 end;
 
@@ -478,6 +533,7 @@ begin
   Result := False;
   if not FEditor.Loaded then
     Exit;
+  InvalidateNames;
   try
     FEditor.WriteField(Field.Scope, Target, EntryKey, FieldPath(Field, Dynamic), Field.Kind, Field.Aux, Value);
     Result := True;
@@ -510,6 +566,7 @@ begin
   if (Trim(Name) = '') or (Length(Section.DynamicPath) = 0) or (Target < 0) or (Target >= TargetCount) then
     Exit;
   try
+    InvalidateNames;
     Result := FEditor.AddChildObject(fsTarget, Target, '', Section.DynamicPath, Trim(Name));
     if not Result then
       Msg := Format('error E-PARAM-ILLISIBLE: "%s" already exists', [Trim(Name)]);
@@ -523,7 +580,214 @@ procedure TGuiSession.RemoveDynamic(const Section: TGuiSection; Target: Integer;
 begin
   if (Length(Section.DynamicPath) = 0) or (Target < 0) or (Target >= TargetCount) then
     Exit;
+  InvalidateNames;
   FEditor.RemoveChild(fsTarget, Target, '', Section.DynamicPath, Name);
+end;
+
+function TGuiSession.SetCheckedMany(Target: Integer; const Keys: TArray<string>; Checked: Boolean): Integer;
+var
+  Current, Next: TList<string>;
+  Wanted: TDictionary<string, Boolean>;
+  Key, Item: string;
+  Owner: Integer;
+begin
+  Result := 0;
+  if (Target < 0) or (Target >= TargetCount) then
+    Exit;
+  if IsAllTarget(Target) and (not FSwaggerLoaded) then
+    Exit;
+  Current := TList<string>.Create;
+  Next := TList<string>.Create;
+  Wanted := TDictionary<string, Boolean>.Create;
+  try
+    Current.AddRange(CheckedKeys(Target));
+    for Key in Keys do
+      Wanted.AddOrSetValue(Key, True);
+    for Item in Current do
+      if Checked or (not Wanted.ContainsKey(Item)) then
+        Next.Add(Item)
+      else
+        Inc(Result);
+    if Checked then
+      for Key in Keys do
+        if not Next.Contains(Key) then
+        begin
+          Owner := OwnerOf(Key);
+          if (Owner >= 0) and (Owner <> Target) then
+            Continue;
+          Next.Add(Key);
+          Inc(Result);
+        end;
+    if Result > 0 then
+      ApplyChoice(Target, Next.ToArray);
+  finally
+    Wanted.Free;
+    Next.Free;
+    Current.Free;
+  end;
+end;
+
+function TGuiSession.KeysLosingData(Target: Integer; const Keys: TArray<string>): TArray<string>;
+var
+  List: TList<string>;
+  Key: string;
+begin
+  List := TList<string>.Create;
+  try
+    for Key in Keys do
+      if IsChecked(Target, Key) and UncheckLosesData(Target, Key) then
+        List.Add(Key);
+    Result := List.ToArray;
+  finally
+    List.Free;
+  end;
+end;
+
+function TGuiSession.Tags: TArray<string>;
+var
+  List: TList<string>;
+  Info: TEndpointInfo;
+begin
+  List := TList<string>.Create;
+  try
+    for Info in FSwaggerEndpoints do
+      if not List.Contains(Info.Tag) then
+        List.Add(Info.Tag);
+    Result := List.ToArray;
+  finally
+    List.Free;
+  end;
+end;
+
+function TGuiSession.SchemaNames: TArray<string>;
+begin
+  Result := FSchemas;
+end;
+
+function TGuiSession.RefreshNames(Target: Integer): Boolean;
+var
+  Computed: TDefaultNamesResult;
+  Item: TDefaultNames;
+begin
+  FNames.Clear;
+  FNamesValid := False;
+  FNamesTarget := -1;
+  Result := False;
+  if (not FEditor.Loaded) or (Target < 0) or (Target >= TargetCount) or (not FSwaggerLoaded) then
+    Exit;
+  Computed := ComputeDefaultNames(FEditor.Text, BaseDir, Target);
+  if not Computed.Success then
+    Exit;
+  for Item in Computed.Names do
+    FNames.AddOrSetValue(Item.Key, Item);
+  FNamesTagMode := Computed.TagMode;
+  FNamesTarget := Target;
+  FNamesValid := True;
+  Result := True;
+end;
+
+function TGuiSession.NamesFresh(Target: Integer): Boolean;
+begin
+  Result := FNamesValid and (FNamesTarget = Target);
+end;
+
+function TGuiSession.DelphiName(Target: Integer; const Key: string; out Explicit: Boolean): string;
+var
+  Names: TDefaultNames;
+  Known: Boolean;
+  Service, Method: string;
+begin
+  Explicit := False;
+  Result := '';
+  if (not FEditor.Loaded) or (Target < 0) or (Target >= TargetCount) then
+    Exit;
+  Known := (FNamesTarget = Target) and FNames.TryGetValue(Key, Names);
+  try
+    Method := FEditor.ReadField(fsEndpoint, Target, Key, ['method'], fkString);
+    Service := FEditor.ReadField(fsEndpoint, Target, Key, ['service'], fkString);
+  except
+    on EGeneratorError do
+    begin
+      Method := '';
+      Service := '';
+    end;
+  end;
+  Explicit := Method <> '';
+  if Method = '' then
+    if Known then
+      Method := Names.Method
+    else
+      Exit;
+  if Service = '' then
+    if Known then
+      Service := Names.Service;
+  if FNamesTagMode and Known and (Service <> '') then
+    Result := Service + '.' + Method
+  else
+    Result := Method;
+end;
+
+function TGuiSession.DefaultOf(Target: Integer; const Key, Field: string): string;
+var
+  Names: TDefaultNames;
+begin
+  Result := '';
+  if (FNamesTarget <> Target) or not FNames.TryGetValue(Key, Names) then
+    Exit;
+  if Field = 'service' then
+  begin
+    if FNamesTagMode then
+      Result := Names.Service;
+  end
+  else
+    Result := Names.Method;
+end;
+
+function TGuiSession.DefaultParams(Target: Integer; const Key: string): string;
+var
+  Names: TDefaultNames;
+  I: Integer;
+begin
+  Result := '';
+  if (FNamesTarget <> Target) or not FNames.TryGetValue(Key, Names) then
+    Exit;
+  for I := 0 to High(Names.ParamRest) do
+  begin
+    if Result <> '' then
+      Result := Result + sLineBreak;
+    Result := Result + Names.ParamRest[I] + '=' + Names.ParamCode[I];
+  end;
+end;
+
+function TGuiSession.CompleteNames(Target: Integer; const Key: string): Integer;
+var
+  Names: TDefaultNames;
+  Keys: TArray<string>;
+  K: string;
+  I: Integer;
+begin
+  Result := 0;
+  if (not FEditor.Loaded) or (Target < 0) or (Target >= TargetCount) or IsAllTarget(Target) then
+    Exit;
+  if not RefreshNames(Target) then
+    Exit;
+  if Key <> '' then
+    Keys := [Key]
+  else
+    Keys := CheckedKeys(Target);
+  for K in Keys do
+  begin
+    if not FNames.TryGetValue(K, Names) then
+      Continue;
+    if FNamesTagMode and (Names.Service <> '') and FEditor.SetEndpointValueIfAbsent(Target, K, ['service'], Names.Service) then
+      Inc(Result);
+    if (Names.Method <> '') and FEditor.SetEndpointValueIfAbsent(Target, K, ['method'], Names.Method) then
+      Inc(Result);
+    for I := 0 to High(Names.ParamRest) do
+      if FEditor.SetEndpointValueIfAbsent(Target, K, ['params', Names.ParamRest[I]], Names.ParamCode[I]) then
+        Inc(Result);
+  end;
+  InvalidateNames;
 end;
 
 function TGuiSession.EndpointEditable(Target: Integer; const Key: string): Boolean;

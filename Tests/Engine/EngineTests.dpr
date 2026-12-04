@@ -52,6 +52,7 @@ uses
   OpenApiGui.Session in '..\..\Gui\OpenApiGui.Session.pas',
   SessionTests in 'SessionTests.pas',
   WizardTests in 'WizardTests.pas',
+  ListTests in 'ListTests.pas',
   SectionTests in 'SectionTests.pas',
   OutputTests in 'OutputTests.pas';
 
@@ -211,6 +212,7 @@ begin
     RunTestProjectTests;
     RunSessionTests;
     RunWizardTests;
+    RunListTests;
     RunSectionTests;
     RunOutputTests;
   except

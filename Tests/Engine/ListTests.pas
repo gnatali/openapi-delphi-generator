@@ -1,0 +1,180 @@
+unit ListTests;
+
+{ Tests de la liste des endpoints de l'interface (logique sans VCL) : tags, parametres et schemas du swagger, coche
+  groupee, noms Delphi finals (par defaut ou ecrits), completion des noms depuis la session. }
+
+interface
+
+procedure RunListTests;
+
+implementation
+
+uses
+  System.SysUtils, System.Classes, System.IOUtils,
+  OpenApiGui.Session,
+  TestSupport;
+
+const
+  Doc =
+    '{''openapi'':''3.0.3'',''info'':{''title'':''m'',''version'':''1''},''servers'':[{''url'':''http://h/''}],''paths'':{' +
+    '''/orders/{order_id}'':{''parameters'':[{''name'':''order_id'',''in'':''path'',''required'':true,''schema'':{''type'':''integer''}}],' +
+    '''get'':{''tags'':[''Orders''],''operationId'':''get_order'',''summary'':''One order'',''parameters'':[' +
+    '{''name'':''page_size'',''in'':''query'',''schema'':{''type'':''integer''}}],' +
+    '''responses'':{''200'':{''description'':''ok'',''content'':{''application/json'':{''schema'':{''$ref'':''#/components/schemas/Order''}}}}}}},' +
+    '''/orders'':{''get'':{''tags'':[''Orders''],''operationId'':''list_orders'',''responses'':{''200'':{''description'':''ok'',''content'':{''application/json'':{''schema'':{''$ref'':''#/components/schemas/Order''}}}}}}},' +
+    '''/pets'':{''post'':{''tags'':[''Pets''],''operationId'':''create_pet'',''requestBody'':{''content'':{''application/json'':{''schema'':{''$ref'':''#/components/schemas/Pet''}}}},' +
+    '''responses'':{''200'':{''description'':''ok'',''content'':{''application/json'':{''schema'':{''$ref'':''#/components/schemas/Pet''}}}}}}}},' +
+    '''components'':{''schemas'':{' +
+    '''Order'':{''type'':''object'',''properties'':{''reference'':{''type'':''string''}}},' +
+    '''Pet'':{''type'':''object'',''properties'':{''id'':{''type'':''integer''},''name'':{''type'':''string''}}}}}}';
+
+  Guids = '''IOrdersService'':''{5B0F1A10-0A01-4C2A-9D11-A1B2C3D4E501}'',''IPetsService'':''{5B0F1A10-0A01-4C2A-9D11-A1B2C3D4E502}''';
+
+function Settings(const Targets: string): string;
+begin
+  Result := J('{''version'':1,''swagger'':''swagger.json'',''options'':{''ClientName'':''Demo'',''ServiceOptions'':{' +
+    '''SolvingMode'':''MultipleClientsFromFirstTagAndOperationId''}},''targets'':[' + Targets + ']}');
+end;
+
+function Target(const Name, Out_, Endpoints: string): string;
+begin
+  Result := '{''name'':''' + Name + ''',''outputDir'':''' + Out_ + ''',''interfaceGuids'':{' + Guids + '},''endpoints'':' + Endpoints + '}';
+end;
+
+function NewSession(const Targets: string; out Dir: string): TGuiSession;
+begin
+  Dir := TPath.Combine(TPath.GetTempPath, 'oadg-list-' + TGUID.NewGuid.ToString.Replace('{', '').Replace('}', ''));
+  TDirectory.CreateDirectory(Dir);
+  TFile.WriteAllText(TPath.Combine(Dir, 'swagger.json'), J(Doc), TEncoding.UTF8);
+  TFile.WriteAllText(TPath.Combine(Dir, 'settings.json'), Settings(Targets), TEncoding.UTF8);
+  Result := TGuiSession.Create;
+  Result.Open(TPath.Combine(Dir, 'settings.json'));
+end;
+
+function Contains(const List: TArray<string>; const Item: string): Boolean;
+var
+  S: string;
+begin
+  Result := False;
+  for S in List do
+    if S = Item then
+      Exit(True);
+end;
+
+procedure TestSwaggerFacts;
+var
+  Dir: string;
+  Session: TGuiSession;
+  Row, Found: TGuiEndpoint;
+begin
+  Session := NewSession(Target('A', 'out', '[{''key'':''GET /orders/{order_id}''}]'), Dir);
+  try
+    Check(Session.SwaggerLoaded, 'swagger : charge');
+    Check((Length(Session.Tags) = 2) and (Session.Tags[0] = 'Orders') and (Session.Tags[1] = 'Pets'), 'tags : dans l''ordre du swagger, sans doublon');
+    Check((Length(Session.SchemaNames) = 2) and (Session.SchemaNames[0] = 'Order'), 'schemas : noms du swagger');
+    Found := Default(TGuiEndpoint);
+    for Row in Session.Rows(0) do
+      if Row.Key = 'GET /orders/{order_id}' then
+        Found := Row;
+    Check((Found.Tag = 'Orders') and (Found.HttpMethod = 'GET') and (Found.Path = '/orders/{order_id}'), 'ligne : tag, methode et chemin');
+    Check((Length(Found.Params) = 2) and Contains(Found.Params, 'order_id') and Contains(Found.Params, 'page_size'),
+      'ligne : parametres du chemin et de l''operation');
+    for Row in Session.Rows(0) do
+      if Row.Key = 'POST /pets' then
+        Found := Row;
+    Check((Length(Found.Params) = 1) and (Found.Params[0] = 'Body'), 'ligne : le corps se nomme Body');
+  finally
+    Session.Free;
+    TDirectory.Delete(Dir, True);
+  end;
+end;
+
+procedure TestBulkCheck;
+var
+  Dir: string;
+  Session: TGuiSession;
+begin
+  Session := NewSession(Target('A', 'a', '[{''key'':''GET /orders/{order_id}'',''method'':''Load''}]') + ',' +
+    Target('B', 'b', '[{''key'':''POST /pets''}]'), Dir);
+  try
+    Check(Session.SetCheckedMany(0, ['GET /orders', 'POST /pets', 'GET /orders/{order_id}'], True) = 1,
+      'coche groupee : seul GET /orders est ajoute (un endpoint deja coche ou d''une autre cible est ignore)');
+    Check(Session.IsChecked(0, 'GET /orders') and not Session.IsChecked(0, 'POST /pets') and Session.IsChecked(1, 'POST /pets'),
+      'coche groupee : l''autre cible garde son endpoint');
+    Check(Length(Session.KeysLosingData(0, ['GET /orders', 'GET /orders/{order_id}', 'POST /pets'])) = 1,
+      'decoche groupee : une seule entree perdrait des donnees (celle qui porte method)');
+    Check(Session.SetCheckedMany(0, ['GET /orders', 'GET /orders/{order_id}'], False) = 2, 'decoche groupee : deux endpoints retires');
+    Check(Session.CheckedCount(0) = 0, 'decoche groupee : plus rien de coche');
+    Check(Session.Dirty, 'coche groupee : le parametrage est modifie');
+    Check(Session.SetCheckedMany(0, [], True) = 0, 'coche groupee : liste vide sans effet');
+  finally
+    Session.Free;
+    TDirectory.Delete(Dir, True);
+  end;
+end;
+
+procedure TestNames;
+var
+  Dir: string;
+  Session: TGuiSession;
+  Explicit: Boolean;
+  Content: string;
+begin
+  Session := NewSession(Target('A', 'out', '[{''key'':''GET /orders/{order_id}''},{''key'':''POST /pets'',''method'':''AddPet''}]'), Dir);
+  try
+    Check(not Session.NamesFresh(0), 'noms : inconnus avant le calcul');
+    Check(Session.DelphiName(0, 'GET /orders/{order_id}', Explicit) = '', 'noms : pas de nom avant le calcul');
+    Check(Session.RefreshNames(0) and Session.NamesFresh(0), 'noms : calcul reussi');
+    Check((Session.DelphiName(0, 'GET /orders/{order_id}', Explicit) = 'Orders.GetOrder') and not Explicit, 'noms : par defaut, service.methode, non fige');
+    Check((Session.DelphiName(0, 'POST /pets', Explicit) = 'Pets.AddPet') and Explicit, 'noms : methode ecrite dans le parametrage');
+    Check((Session.DefaultOf(0, 'GET /orders/{order_id}', 'method') = 'GetOrder') and (Session.DefaultOf(0, 'GET /orders/{order_id}', 'service') = 'Orders'),
+      'noms : valeurs par defaut du service et de la methode');
+    Check(Pos('order_id=OrderId', Session.DefaultParams(0, 'GET /orders/{order_id}')) = 1, 'noms : parametres par defaut');
+
+    // une modification rend les noms perimes ; le dernier calcul reste affiche
+    Check(Session.SetChecked(0, 'GET /orders', True) and not Session.NamesFresh(0), 'noms : perimes apres une modification');
+    Check(Session.DelphiName(0, 'POST /pets', Explicit) = 'Pets.AddPet', 'noms : le dernier calcul reste lisible');
+
+    // completer un endpoint, puis toute la cible
+    Check(Session.CompleteNames(0, 'GET /orders/{order_id}') > 0, 'completer un endpoint : des cles ajoutees');
+    Check(Session.DelphiName(0, 'GET /orders/{order_id}', Explicit) = 'Orders.GetOrder', 'completer : nom inchange');
+    Check(Session.RefreshNames(0) and (Session.DelphiName(0, 'GET /orders/{order_id}', Explicit) = 'Orders.GetOrder'), 'completer : nom recalcule identique');
+    Check(Explicit, 'completer : la methode est maintenant ecrite');
+    Check(Session.CompleteNames(0) > 0, 'completer la cible : cles des autres endpoints');
+    Check(Session.CompleteNames(0) = 0, 'completer : idempotent');
+    Content := Session.Text;
+    Check((Pos('"GetOrder"', Content) > 0) and (Pos('"OrderId"', Content) > 0) and (Pos('"AddPet"', Content) > 0) and
+      (Pos('"ListOrders"', Content) > 0), 'completer : noms ecrits dans le texte du parametrage');
+    Check(Session.RefreshNames(0), 'completer : le parametrage complete se genere');
+  finally
+    Session.Free;
+    TDirectory.Delete(Dir, True);
+  end;
+end;
+
+procedure TestNamesUnavailable;
+var
+  Dir: string;
+  Session: TGuiSession;
+begin
+  // un parametrage dont la generation echoue (GUID manquant) : pas de noms, pas d'exception
+  Session := NewSession(StringReplace(Target('A', 'out', '[{''key'':''POST /pets''}]'), '''IPetsService'':''{5B0F1A10-0A01-4C2A-9D11-A1B2C3D4E502}''', '''IOther'':''{5B0F1A10-0A01-4C2A-9D11-A1B2C3D4E503}''', []), Dir);
+  try
+    Check(not Session.RefreshNames(0), 'noms : generation impossible');
+    Check(Session.CompleteNames(0) = 0, 'completer : rien n''est ecrit si la generation est impossible');
+    Check(not Session.Dirty, 'completer impossible : parametrage inchange');
+  finally
+    Session.Free;
+    TDirectory.Delete(Dir, True);
+  end;
+end;
+
+procedure RunListTests;
+begin
+  TestSwaggerFacts;
+  TestBulkCheck;
+  TestNames;
+  TestNamesUnavailable;
+end;
+
+end.

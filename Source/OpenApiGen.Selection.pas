@@ -21,10 +21,15 @@ type
     Summary: string;
     /// <summary>Premier tag de l'operation (vide si elle n'en a pas).</summary>
     Tag: string;
+    /// <summary>Noms (tels que dans le swagger) des parametres de l'operation, ceux du chemin compris ; "Body" pour le corps.</summary>
+    Params: TArray<string>;
   end;
 
 /// <summary>Toutes les operations du document, dans l'ordre du swagger. Aucun schema n'est lu.</summary>
 function ListEndpoints(Root: TJSONObject): TArray<TEndpointInfo>;
+
+/// <summary>Noms des schemas du document (components/schemas ou definitions), dans l'ordre du swagger.</summary>
+function ListSchemaNames(Root: TJSONObject): TArray<string>;
 
 /// <summary>Les cles de Keys qui ne sont pas dans le document (D10).</summary>
 function MissingEndpoints(Root: TJSONObject; const Keys: TArray<string>): TArray<string>;
@@ -85,6 +90,73 @@ begin
     Result := TJSONString(TJSONArray(Value).Items[0]).Value;
 end;
 
+// Resout un "$ref" local (#/a/b/c) dans le document ; nil si externe ou introuvable
+function ResolvePointer(Root: TJSONObject; const Ref: string): TJSONValue; forward;
+
+procedure AddParamNames(Root: TJSONObject; Source: TJSONObject; Names: TList<string>);
+var
+  Value, Resolved: TJSONValue;
+  Param: TJSONObject;
+  I: Integer;
+  Name: string;
+begin
+  Value := Source.GetValue('parameters');
+  if not (Value is TJSONArray) then
+    Exit;
+  for I := 0 to TJSONArray(Value).Count - 1 do
+  begin
+    Resolved := TJSONArray(Value).Items[I];
+    if (Resolved is TJSONObject) and (TJSONObject(Resolved).GetValue('$ref') is TJSONString) then
+      Resolved := ResolvePointer(Root, TJSONString(TJSONObject(Resolved).GetValue('$ref')).Value);
+    if not (Resolved is TJSONObject) then
+      Continue;
+    Param := TJSONObject(Resolved);
+    if SameText(StringMember(Param, 'in'), 'body') then
+      Name := 'Body'
+    else
+      Name := StringMember(Param, 'name');
+    if (Name <> '') and not Names.Contains(Name) then
+      Names.Add(Name);
+  end;
+end;
+
+function ParamNamesOf(Root, PathItem, Operation: TJSONObject): TArray<string>;
+var
+  Names: TList<string>;
+begin
+  Names := TList<string>.Create;
+  try
+    AddParamNames(Root, PathItem, Names);
+    AddParamNames(Root, Operation, Names);
+    if (Operation.GetValue('requestBody') <> nil) and not Names.Contains('Body') then
+      Names.Add('Body');
+    Result := Names.ToArray;
+  finally
+    Names.Free;
+  end;
+end;
+
+function ListSchemaNames(Root: TJSONObject): TArray<string>;
+var
+  Value: TJSONValue;
+  Schemas: TJSONObject;
+  I: Integer;
+begin
+  Result := nil;
+  Schemas := nil;
+  Value := Root.GetValue('components');
+  if Value is TJSONObject then
+    if TJSONObject(Value).GetValue('schemas') is TJSONObject then
+      Schemas := TJSONObject(TJSONObject(Value).GetValue('schemas'));
+  if (Schemas = nil) and (Root.GetValue('definitions') is TJSONObject) then
+    Schemas := TJSONObject(Root.GetValue('definitions'));
+  if Schemas = nil then
+    Exit;
+  SetLength(Result, Schemas.Count);
+  for I := 0 to Schemas.Count - 1 do
+    Result[I] := Schemas.Pairs[I].JsonString.Value;
+end;
+
 function ListEndpoints(Root: TJSONObject): TArray<TEndpointInfo>;
 var
   Paths: TJSONObject;
@@ -111,6 +183,7 @@ begin
               Info.OperationId := StringMember(TJSONObject(Item.Pairs[J].JsonValue), 'operationId');
               Info.Summary := StringMember(TJSONObject(Item.Pairs[J].JsonValue), 'summary');
               Info.Tag := FirstTag(TJSONObject(Item.Pairs[J].JsonValue));
+              Info.Params := ParamNamesOf(Root, Item, TJSONObject(Item.Pairs[J].JsonValue));
               List.Add(Info);
             end;
         end;
@@ -142,7 +215,6 @@ begin
   end;
 end;
 
-// Resout un "$ref" local (#/a/b/c) dans le document ; nil si externe ou introuvable
 function ResolvePointer(Root: TJSONObject; const Ref: string): TJSONValue;
 var
   Parts: TArray<string>;

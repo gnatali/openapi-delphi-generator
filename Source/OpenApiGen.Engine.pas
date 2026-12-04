@@ -75,6 +75,8 @@ type
   TListResult = record
     Success: Boolean;
     Endpoints: TArray<TEndpointInfo>;
+    /// <summary>Noms des schemas du document.</summary>
+    Schemas: TArray<string>;
     Messages: TArray<TLogMessage>;
   end;
 
@@ -438,6 +440,7 @@ begin
       try
         GetOpenApiVersion(Root, True);
         Result.Endpoints := ListEndpoints(Root);
+        Result.Schemas := ListSchemaNames(Root);
         Result.Success := True;
       finally
         Root.Free;

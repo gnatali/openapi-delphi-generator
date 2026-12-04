@@ -103,6 +103,26 @@ type
 function RunComplete(const Request: TCompleteRequest): TCompleteResult;
 
 type
+  /// <summary>Noms Delphi finals d'un endpoint (imposes par le parametrage, sinon par defaut) : service, methode et
+  /// parametres (nom du swagger -> nom Delphi, dans l'ordre de la methode ; le corps se nomme Body).</summary>
+  TDefaultNames = record
+    Key, Service, Method: string;
+    ParamRest, ParamCode: TArray<string>;
+  end;
+
+  TDefaultNamesResult = record
+    Success: Boolean;
+    /// <summary>Un service par tag : le nom du service n'a de sens que dans ce mode.</summary>
+    TagMode: Boolean;
+    Names: TArray<TDefaultNames>;
+    Messages: TArray<TLogMessage>;
+  end;
+
+/// <summary>Genere la cible Target (indice) du parametrage donne en texte, en memoire, et rend les noms finals de
+/// ses endpoints (comme -complete, sans lire ni ecrire le fichier du parametrage). BaseDir resout les chemins.</summary>
+function ComputeDefaultNames(const SettingsText, BaseDir: string; Target: Integer; Reader: IDocumentReader = nil): TDefaultNamesResult;
+
+type
   TInitResult = record
     /// <summary>0 reussi, 2 erreur.</summary>
     ExitCode: Integer;
@@ -836,6 +856,84 @@ begin
   end;
   Result.Report := Lines.Text;
   Lines.Free;
+  Result.Messages := Collector.ToArray;
+end;
+
+{ Noms finals d'une cible (interface) }
+
+function ComputeDefaultNames(const SettingsText, BaseDir: string; Target: Integer; Reader: IDocumentReader): TDefaultNamesResult;
+var
+  Collector: TCollectingLogger;
+  Logger: ILogger;
+  Settings: TSettings;
+  TargetSettings: TTargetSettings;
+  Options: TBuilderOptions;
+  GenRequest: TGenRequest;
+  GenResult: TGenResult;
+  Recorded: TRecordedEndpoint;
+  Item: TDefaultNames;
+  List: TList<TDefaultNames>;
+  Key: string;
+  Keys: TArray<string>;
+  Msg: TLogMessage;
+begin
+  Result := Default(TDefaultNamesResult);
+  Collector := TCollectingLogger.Create(nil);
+  Logger := Collector;
+  List := TList<TDefaultNames>.Create;
+  Settings := nil;
+  Options := nil;
+  try
+    try
+      Settings := ParseSettings(SettingsText, BaseDir);
+      if (Target < 0) or (Target >= Settings.Targets.Count) then
+        raise EGeneratorError.Create('E-PARAM-ILLISIBLE', 'No such target', '', 'targets');
+      TargetSettings := Settings.Targets[Target];
+      Options := Settings.BuildOptions(TargetSettings);
+      Options.ServiceOptions.RecordNames := True;
+      GenRequest := Default(TGenRequest);
+      GenRequest.InputDocument := Settings.ResolvePath(Settings.SwaggerFile);
+      GenRequest.Options := Options;
+      GenRequest.Reader := Reader;
+      GenRequest.Logger := Logger;
+      GenRequest.Selection.Enabled := True;
+      GenRequest.Selection.All := TargetSettings.SelectAll;
+      GenRequest.Selection.Keys := TargetSettings.Keys;
+      GenRequest.Selection.TargetName := TargetSettings.Name;
+      GenRequest.Adaptation := ReadAdaptation(Settings, TargetSettings);
+      GenResult := OpenApiGen.Engine.Run(GenRequest);
+      if GenResult.Success then
+      begin
+        Result.TagMode := Options.ServiceOptions.SolvingMode = TServiceSolvingMode.MultipleClientsFromFirstTagAndOperationId;
+        if TargetSettings.SelectAll then
+          Keys := Options.ServiceOptions.Recorded.Keys.ToArray
+        else
+          Keys := TargetSettings.Keys;
+        for Key in Keys do
+          if Options.ServiceOptions.Recorded.TryGetValue(Key, Recorded) then
+          begin
+            Item := Default(TDefaultNames);
+            Item.Key := Key;
+            Item.Service := Recorded.Service;
+            Item.Method := Recorded.Method;
+            Item.ParamRest := Recorded.ParamRest.ToArray;
+            Item.ParamCode := Recorded.ParamCode.ToArray;
+            List.Add(Item);
+          end;
+        Result.Success := True;
+      end;
+    except
+      on E: EGeneratorError do
+        LogErrorTyped(Logger, E);
+      on E: Exception do
+        LogError(Logger, 'E-GENERATION', E.ClassName + ': ' + E.Message, '');
+    end;
+  finally
+    Options.Free;
+    Settings.Free;
+  end;
+  Result.Names := List.ToArray;
+  List.Free;
   Result.Messages := Collector.ToArray;
 end;
 
