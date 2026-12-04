@@ -236,6 +236,8 @@ begin
   FInvalid := -1;
   FInvalidSection := -1;
   Caption := AppTitle;
+  // icone explicite (grande et petite) : la barre des taches ne depend plus de l'icone de classe de fenetre
+  Icon.Assign(Application.Icon);
   Position := poScreenCenter;
   Width := 1000;
   Height := 900;
