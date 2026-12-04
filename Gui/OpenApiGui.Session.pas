@@ -14,7 +14,8 @@ uses
   OpenApiGen.Logging,
   OpenApiGen.Selection,
   OpenApiGen.SettingsEditor,
-  OpenApiGen.Project;
+  OpenApiGen.Project,
+  OpenApiGui.Sections;
 
 type
   /// <summary>Une ligne de la liste : un endpoint du swagger, ou une cle cochee mais absente du swagger.</summary>
@@ -80,6 +81,21 @@ type
 
     /// <summary>Genere (pmGenerate) ou verifie (pmCheck) les cibles du fichier ENREGISTRE.</summary>
     function Run(Mode: TProjectMode): TProjectResult;
+
+    /// <summary>Formulaires par section : valeur d'un champ (texte ; vide si absente). EntryKey ne sert que pour
+    /// un champ d'endpoint, Dynamic que pour un chemin a "*" (nom choisi dans la section).</summary>
+    function GetField(const Field: TGuiField; Target: Integer; const EntryKey, Dynamic: string): string;
+    /// <summary>Ecrit la valeur (vide : supprime). False et Msg renseigne si le texte n'a pas la forme du champ ;
+    /// rien n'est change alors. Changer le fichier swagger le relit.</summary>
+    function SetField(const Field: TGuiField; Target: Integer; const EntryKey, Dynamic, Value: string;
+      out Msg: string): Boolean;
+    /// <summary>Noms des objets de la section a choix dynamique (services de checkError), dans l'ordre du fichier.</summary>
+    function DynamicNames(const Section: TGuiSection; Target: Integer): TArray<string>;
+    function AddDynamic(const Section: TGuiSection; Target: Integer; const Name: string; out Msg: string): Boolean;
+    procedure RemoveDynamic(const Section: TGuiSection; Target: Integer; const Name: string);
+    /// <summary>Le formulaire de l'endpoint est modifiable : la cible liste ses endpoints et la cle y est cochee
+    /// (une cible "all" n'a pas d'entrees ; coche l'endpoint pour lui en donner une).</summary>
+    function EndpointEditable(Target: Integer; const Key: string): Boolean;
   end;
 
 /// <summary>Rapport lisible d'un resultat : une ligne par fichier (cible: fichier: statut), puis les messages.</summary>
@@ -423,6 +439,90 @@ begin
   Request.SettingsFile := FFileName;
   Request.Mode := Mode;
   Result := RunProject(Request);
+end;
+
+function TGuiSession.GetField(const Field: TGuiField; Target: Integer; const EntryKey, Dynamic: string): string;
+begin
+  Result := '';
+  if not FEditor.Loaded then
+    Exit;
+  try
+    Result := FEditor.ReadField(Field.Scope, Target, EntryKey, FieldPath(Field, Dynamic), Field.Kind);
+  except
+    on EGeneratorError do
+      Result := '';
+  end;
+end;
+
+function TGuiSession.SetField(const Field: TGuiField; Target: Integer; const EntryKey, Dynamic, Value: string;
+  out Msg: string): Boolean;
+begin
+  Msg := '';
+  Result := False;
+  if not FEditor.Loaded then
+    Exit;
+  try
+    FEditor.WriteField(Field.Scope, Target, EntryKey, FieldPath(Field, Dynamic), Field.Kind, Field.Aux, Value);
+    Result := True;
+  except
+    on E: EGeneratorError do
+      Msg := Format('error %s: %s', [E.Code, E.Message]);
+  end;
+  if Result and (Field.Scope = fsRoot) and (Length(Field.Path) = 1) and (Field.Path[0] = 'swagger') then
+    ReloadSwagger;
+end;
+
+function TGuiSession.DynamicNames(const Section: TGuiSection; Target: Integer): TArray<string>;
+begin
+  Result := nil;
+  if (not FEditor.Loaded) or (Length(Section.DynamicPath) = 0) or (Target < 0) or (Target >= TargetCount) then
+    Exit;
+  try
+    Result := FEditor.ChildNames(fsTarget, Target, '', Section.DynamicPath);
+  except
+    on EGeneratorError do
+      Result := nil;
+  end;
+end;
+
+function TGuiSession.AddDynamic(const Section: TGuiSection; Target: Integer; const Name: string;
+  out Msg: string): Boolean;
+begin
+  Msg := '';
+  Result := False;
+  if (Trim(Name) = '') or (Length(Section.DynamicPath) = 0) or (Target < 0) or (Target >= TargetCount) then
+    Exit;
+  try
+    Result := FEditor.AddChildObject(fsTarget, Target, '', Section.DynamicPath, Trim(Name));
+    if not Result then
+      Msg := Format('error E-PARAM-ILLISIBLE: "%s" already exists', [Trim(Name)]);
+  except
+    on E: EGeneratorError do
+      Msg := Format('error %s: %s', [E.Code, E.Message]);
+  end;
+end;
+
+procedure TGuiSession.RemoveDynamic(const Section: TGuiSection; Target: Integer; const Name: string);
+begin
+  if (Length(Section.DynamicPath) = 0) or (Target < 0) or (Target >= TargetCount) then
+    Exit;
+  FEditor.RemoveChild(fsTarget, Target, '', Section.DynamicPath, Name);
+end;
+
+function TGuiSession.EndpointEditable(Target: Integer; const Key: string): Boolean;
+var
+  Choice: TEndpointChoice;
+  Item: string;
+begin
+  Result := False;
+  if (not FEditor.Loaded) or (Target < 0) or (Target >= TargetCount) then
+    Exit;
+  Choice := FEditor.GetEndpoints(Target);
+  if Choice.All then
+    Exit;
+  for Item in Choice.Keys do
+    if Item = Key then
+      Exit(True);
 end;
 
 end.

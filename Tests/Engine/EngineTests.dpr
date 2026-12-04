@@ -42,8 +42,10 @@ uses
   ShapeTests in 'ShapeTests.pas',
   ClientTests in 'ClientTests.pas',
   SplitTests in 'SplitTests.pas',
+  OpenApiGui.Sections in '..\..\Gui\OpenApiGui.Sections.pas',
   OpenApiGui.Session in '..\..\Gui\OpenApiGui.Session.pas',
   SessionTests in 'SessionTests.pas',
+  SectionTests in 'SectionTests.pas',
   OutputTests in 'OutputTests.pas';
 
 function LoadOptions(const ConfigPath: string): TBuilderOptions;
@@ -198,6 +200,7 @@ begin
   RunClientTests;
   RunSplitTests;
     RunSessionTests;
+    RunSectionTests;
     RunOutputTests;
   except
     on E: Exception do

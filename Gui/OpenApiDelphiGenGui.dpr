@@ -32,6 +32,7 @@ uses
   OpenApiGen.Settings in '..\Source\OpenApiGen.Settings.pas',
   OpenApiGen.SettingsEditor in '..\Source\OpenApiGen.SettingsEditor.pas',
   OpenApiGen.Project in '..\Source\OpenApiGen.Project.pas',
+  OpenApiGui.Sections in 'OpenApiGui.Sections.pas',
   OpenApiGui.Session in 'OpenApiGui.Session.pas',
   OpenApiGui.MainForm in 'OpenApiGui.MainForm.pas';
 

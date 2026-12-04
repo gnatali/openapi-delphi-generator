@@ -1,11 +1,14 @@
 unit OpenApiGui.MainForm;
 
-(* Fenetre de OpenApiDelphiGenGui (decision D35, premiere version) : charger un parametrage et son swagger,
-  cocher les endpoints, signaler ceux qui sont coches mais absents du swagger, enregistrer, verifier,
-  generer. Un onglet JSON permet d'editer le reste du fichier en texte brut (valide a l'application).
+(* Fenetre de OpenApiDelphiGenGui (decision D35) : charger un parametrage et son swagger, cocher les endpoints,
+  signaler ceux qui sont coches mais absents du swagger, editer les valeurs du parametrage par formulaires
+  (un onglet par section de OpenApiGui.Sections, et le formulaire de l'endpoint selectionne sous la liste),
+  enregistrer, verifier, generer. Un onglet JSON permet d'editer le texte brut (valide a l'application).
 
   La fiche est construite en code (pas de .dfm) et ne contient aucune logique : tout l'etat est dans
-  OpenApiGui.Session. Textes de l'interface en anglais, comme les messages du generateur (D36). *)
+  OpenApiGui.Session. Une valeur est enregistree dans la session quand son champ perd le focus (ou, pour
+  une liste deroulante, quand elle change). Textes de l'interface en anglais, comme les messages du
+  generateur (D36). *)
 
 interface
 
@@ -13,13 +16,30 @@ uses
   System.SysUtils, System.Classes, System.UITypes,
   Vcl.Graphics, Vcl.Forms, Vcl.Controls, Vcl.StdCtrls, Vcl.ExtCtrls, Vcl.ComCtrls, Vcl.Dialogs,
   OpenApiGen.Project,
+  OpenApiGen.SettingsEditor,
+  OpenApiGui.Sections,
   OpenApiGui.Session;
 
 type
+  /// <summary>Un controle de saisie et le champ de section qu'il edite.</summary>
+  TFieldBinding = record
+    Section, FieldIndex: Integer;
+    Row: TPanel;
+    Control: TWinControl;
+    /// <summary>Derniere valeur lue de la session ou enregistree dans celle-ci.</summary>
+    Last: string;
+  end;
+
   TMainForm = class(TForm)
   strict private
     FSession: TGuiSession;
     FUpdating: Boolean;
+    FSections: TArray<TGuiSection>;
+    FBindings: TArray<TFieldBinding>;
+    FDynCombos: TArray<TComboBox>;
+    FDetailPanel: TPanel;
+    FDetailSplitter: TSplitter;
+    FEndpointHint: TLabel;
     FPanelTop: TPanel;
     FOpen, FSave, FCheck, FGenerate: TButton;
     FTargetLabel: TLabel;
@@ -39,6 +59,19 @@ type
     FOpenDialog: TOpenDialog;
     function AddButton(const Caption: string; Left: Integer; Handler: TNotifyEvent): TButton;
     procedure BuildControls;
+    procedure BuildSection(Index: Integer; Parent: TWinControl);
+    procedure AddFieldRow(SectionIndex, FieldIndex: Integer; Box: TWinControl; var Y: Integer);
+    procedure FieldCommit(Sender: TObject);
+    procedure FlushEdit;
+    procedure DynamicChange(Sender: TObject);
+    procedure DynamicAdd(Sender: TObject);
+    procedure DynamicRemove(Sender: TObject);
+    procedure ListSelectItem(Sender: TObject; Item: TListItem; Selected: Boolean);
+    function SelectedKey: string;
+    procedure ContextOf(SectionIndex: Integer; out Enabled: Boolean; out Key, Dyn: string);
+    procedure RefreshDynamics(const Select: string);
+    procedure RefreshFields;
+    procedure RefreshTargetNames;
     procedure OpenClick(Sender: TObject);
     procedure SaveClick(Sender: TObject);
     procedure CheckClick(Sender: TObject);
@@ -86,7 +119,7 @@ begin
   Caption := AppTitle;
   Position := poScreenCenter;
   Width := 1000;
-  Height := 720;
+  Height := 860;
   OnCloseQuery := FormCloseQuery;
   BuildControls;
   RefreshAll;
@@ -110,6 +143,8 @@ end;
 procedure TMainForm.BuildControls;
 var
   Column: TListColumn;
+  Tab: TTabSheet;
+  I: Integer;
 begin
   FOpenDialog := TOpenDialog.Create(Self);
   FOpenDialog.Filter := 'Settings (*.json)|*.json|All files (*.*)|*.*';
@@ -139,7 +174,7 @@ begin
   FMessages := TMemo.Create(Self);
   FMessages.Parent := Self;
   FMessages.Align := alBottom;
-  FMessages.Height := 170;
+  FMessages.Height := 130;
   FMessages.ReadOnly := True;
   FMessages.ScrollBars := ssBoth;
   FMessages.WordWrap := False;
@@ -157,6 +192,19 @@ begin
   FTabEndpoints := TTabSheet.Create(Self);
   FTabEndpoints.PageControl := FPages;
   FTabEndpoints.Caption := 'Endpoints';
+
+  // un onglet par section de la cible, entre les endpoints et le JSON
+  FSections := GuiSections;
+  SetLength(FDynCombos, Length(FSections));
+  for I := 0 to High(FSections) do
+    if not FSections[I].ForEndpoint then
+    begin
+      Tab := TTabSheet.Create(Self);
+      Tab.PageControl := FPages;
+      Tab.Caption := FSections[I].Caption;
+      BuildSection(I, Tab);
+    end;
+
   FTabJson := TTabSheet.Create(Self);
   FTabJson.PageControl := FPages;
   FTabJson.Caption := 'JSON';
@@ -177,10 +225,30 @@ begin
   FFilter.OnChange := FilterChange;
 
   FSummary := TLabel.Create(Self);
-  FSummary.Parent := FTabEndpoints;
-  FSummary.Align := alBottom;
-  FSummary.AlignWithMargins := True;
+  FSummary.Parent := FFilterPanel;
+  FSummary.SetBounds(372, 10, 600, 15);
   FSummary.Caption := '';
+
+  // formulaire de l'endpoint selectionne, sous la liste (le plus bas), separe d'elle par un diviseur
+  FDetailPanel := TPanel.Create(Self);
+  FDetailPanel.Parent := FTabEndpoints;
+  FDetailPanel.BevelOuter := bvNone;
+  FDetailPanel.Height := 330;
+  FDetailPanel.Top := 10000;
+  FDetailPanel.Align := alBottom;
+  FDetailSplitter := TSplitter.Create(Self);
+  FDetailSplitter.Parent := FTabEndpoints;
+  FDetailSplitter.Height := 5;
+  FDetailSplitter.Top := 9000;
+  FDetailSplitter.Align := alBottom;
+  FEndpointHint := TLabel.Create(Self);
+  FEndpointHint.Parent := FDetailPanel;
+  FEndpointHint.Align := alTop;
+  FEndpointHint.AlignWithMargins := True;
+  FEndpointHint.Caption := '';
+  for I := 0 to High(FSections) do
+    if FSections[I].ForEndpoint then
+      BuildSection(I, FDetailPanel);
 
   FList := TListView.Create(Self);
   FList.Parent := FTabEndpoints;
@@ -201,6 +269,7 @@ begin
   Column.Width := 280;
   FList.OnItemChecked := ItemChecked;
   FList.OnCustomDrawItem := ListCustomDraw;
+  FList.OnSelectItem := ListSelectItem;
 
   FJsonPanel := TPanel.Create(Self);
   FJsonPanel.Parent := FTabJson;
@@ -219,6 +288,407 @@ begin
   FJson.ScrollBars := ssBoth;
   FJson.WordWrap := False;
   FJson.Font.Name := 'Consolas';
+end;
+
+function FieldHint(const Field: TGuiField): string;
+begin
+  case Field.Kind of
+    fkList: Result := 'One per line';
+    fkIntList: Result := 'Integers, one per line';
+    fkTable: Result := 'name=value, one per line';
+    fkPairArray: Result := Field.Aux[0] + '=' + Field.Aux[1] + ', one per line';
+    fkKeyedArray: Result := Field.Aux[0] + '=x or ' + Field.Aux[1] + '=x, one per line';
+  else
+    Result := '';
+  end;
+  if Result <> '' then
+    Result := Result + ' (e.g. ' + Field.Example + ')';
+end;
+
+function IsMultiLine(Kind: TFieldKind): Boolean;
+begin
+  Result := Kind in [fkList, fkIntList, fkTable, fkPairArray, fkKeyedArray];
+end;
+
+function ControlValue(Control: TWinControl): string;
+begin
+  if Control is TMemo then
+    Result := TrimRight(TMemo(Control).Text)
+  else if Control is TComboBox then
+    Result := TComboBox(Control).Text
+  else
+    Result := Trim(TEdit(Control).Text);
+end;
+
+procedure SetControlValue(Control: TWinControl; const Value: string);
+var
+  Combo: TComboBox;
+  Index: Integer;
+begin
+  if Control is TMemo then
+    TMemo(Control).Text := Value
+  else if Control is TComboBox then
+  begin
+    Combo := TComboBox(Control);
+    Index := Combo.Items.IndexOf(Value);
+    if Index < 0 then
+      Index := Combo.Items.Add(Value);
+    Combo.ItemIndex := Index;
+  end
+  else
+    TEdit(Control).Text := Value;
+end;
+
+procedure TMainForm.AddFieldRow(SectionIndex, FieldIndex: Integer; Box: TWinControl; var Y: Integer);
+var
+  Field: TGuiField;
+  Row: TPanel;
+  Caption: TLabel;
+  Hint: TLabel;
+  Control: TWinControl;
+  Combo: TComboBox;
+  Memo: TMemo;
+  Edit: TEdit;
+  Choice: string;
+  Binding: TFieldBinding;
+begin
+  Field := FSections[SectionIndex].Fields[FieldIndex];
+  Row := TPanel.Create(Self);
+  Row.Parent := Box;
+  Row.BevelOuter := bvNone;
+  Row.ShowCaption := False;
+  if IsMultiLine(Field.Kind) then
+    Row.Height := 62
+  else
+    Row.Height := 28;
+  Row.Top := Y;
+  Row.Align := alTop;
+  Inc(Y, Row.Height);
+
+  Caption := TLabel.Create(Self);
+  Caption.Parent := Row;
+  Caption.AutoSize := False;
+  Caption.SetBounds(8, 6, 176, 15);
+  Caption.Caption := Field.Caption;
+  if IsMultiLine(Field.Kind) then
+  begin
+    Hint := TLabel.Create(Self);
+    Hint.Parent := Row;
+    Hint.AutoSize := False;
+    Hint.WordWrap := True;
+    Hint.SetBounds(8, 22, 176, 38);
+    Hint.Font.Color := clGrayText;
+    Hint.Caption := FieldHint(Field);
+  end;
+
+  if Length(Field.Choices) > 0 then
+  begin
+    Combo := TComboBox.Create(Self);
+    Combo.Parent := Row;
+    Combo.Style := csDropDownList;
+    Combo.Items.Add('');
+    for Choice in Field.Choices do
+      Combo.Items.Add(Choice);
+    Combo.OnChange := FieldCommit;
+    Control := Combo;
+  end
+  else if IsMultiLine(Field.Kind) then
+  begin
+    Memo := TMemo.Create(Self);
+    Memo.Parent := Row;
+    Memo.ScrollBars := ssVertical;
+    Memo.WordWrap := False;
+    Memo.OnExit := FieldCommit;
+    Control := Memo;
+  end
+  else
+  begin
+    Edit := TEdit.Create(Self);
+    Edit.Parent := Row;
+    Edit.TextHint := Field.Example;
+    Edit.OnExit := FieldCommit;
+    Control := Edit;
+  end;
+  Control.Align := alClient;
+  Control.AlignWithMargins := True;
+  Control.Margins.SetBounds(190, 2, 8, 2);
+  Control.Tag := Length(FBindings);
+
+  Binding := Default(TFieldBinding);
+  Binding.Section := SectionIndex;
+  Binding.FieldIndex := FieldIndex;
+  Binding.Row := Row;
+  Binding.Control := Control;
+  SetLength(FBindings, Length(FBindings) + 1);
+  FBindings[High(FBindings)] := Binding;
+end;
+
+procedure TMainForm.BuildSection(Index: Integer; Parent: TWinControl);
+var
+  Section: TGuiSection;
+  Panel: TPanel;
+  Caption: TLabel;
+  Combo: TComboBox;
+  Button: TButton;
+  Box: TScrollBox;
+  Y, I: Integer;
+begin
+  Section := FSections[Index];
+  if Length(Section.DynamicPath) > 0 then
+  begin
+    Panel := TPanel.Create(Self);
+    Panel.Parent := Parent;
+    Panel.Align := alTop;
+    Panel.Height := 36;
+    Panel.BevelOuter := bvNone;
+    Caption := TLabel.Create(Self);
+    Caption.Parent := Panel;
+    Caption.SetBounds(8, 11, 90, 15);
+    Caption.Caption := Section.DynamicCaption + ':';
+    Combo := TComboBox.Create(Self);
+    Combo.Parent := Panel;
+    Combo.SetBounds(104, 6, 240, 23);
+    Combo.Style := csDropDownList;
+    Combo.Tag := Index;
+    Combo.OnChange := DynamicChange;
+    FDynCombos[Index] := Combo;
+    Button := TButton.Create(Self);
+    Button.Parent := Panel;
+    Button.SetBounds(354, 5, 80, 25);
+    Button.Caption := 'Add...';
+    Button.Tag := Index;
+    Button.OnClick := DynamicAdd;
+    Button := TButton.Create(Self);
+    Button.Parent := Panel;
+    Button.SetBounds(440, 5, 80, 25);
+    Button.Caption := 'Remove';
+    Button.Tag := Index;
+    Button.OnClick := DynamicRemove;
+  end;
+  Box := TScrollBox.Create(Self);
+  Box.Parent := Parent;
+  Box.Align := alClient;
+  Box.BorderStyle := bsNone;
+  Y := 4;
+  for I := 0 to High(Section.Fields) do
+    AddFieldRow(Index, I, Box, Y);
+end;
+
+function TMainForm.SelectedKey: string;
+begin
+  if FList.Selected <> nil then
+    Result := FList.Selected.Caption
+  else
+    Result := '';
+end;
+
+procedure TMainForm.ContextOf(SectionIndex: Integer; out Enabled: Boolean; out Key, Dyn: string);
+begin
+  Key := '';
+  Dyn := '';
+  Enabled := FSession.Loaded and (CurrentTarget >= 0);
+  if not Enabled then
+    Exit;
+  if FSections[SectionIndex].ForEndpoint then
+  begin
+    Key := SelectedKey;
+    Enabled := (Key <> '') and FSession.EndpointEditable(CurrentTarget, Key);
+  end
+  else if Length(FSections[SectionIndex].DynamicPath) > 0 then
+  begin
+    Dyn := FDynCombos[SectionIndex].Text;
+    Enabled := Dyn <> '';
+  end;
+end;
+
+procedure TMainForm.RefreshDynamics(const Select: string);
+var
+  I, Index: Integer;
+  Keep: string;
+  Name: string;
+begin
+  FUpdating := True;
+  try
+    for I := 0 to High(FSections) do
+      if FDynCombos[I] <> nil then
+      begin
+        Keep := Select;
+        if Keep = '' then
+          Keep := FDynCombos[I].Text;
+        FDynCombos[I].Items.BeginUpdate;
+        try
+          FDynCombos[I].Items.Clear;
+          if FSession.Loaded and (CurrentTarget >= 0) then
+            for Name in FSession.DynamicNames(FSections[I], CurrentTarget) do
+              FDynCombos[I].Items.Add(Name);
+        finally
+          FDynCombos[I].Items.EndUpdate;
+        end;
+        Index := FDynCombos[I].Items.IndexOf(Keep);
+        if (Index < 0) and (FDynCombos[I].Items.Count > 0) then
+          Index := 0;
+        FDynCombos[I].ItemIndex := Index;
+      end;
+  finally
+    FUpdating := False;
+  end;
+end;
+
+procedure TMainForm.RefreshFields;
+var
+  I: Integer;
+  Enabled: Boolean;
+  Key, Dyn, Value: string;
+  Key2: string;
+begin
+  FUpdating := True;
+  try
+    for I := 0 to High(FBindings) do
+    begin
+      ContextOf(FBindings[I].Section, Enabled, Key, Dyn);
+      Value := '';
+      if Enabled then
+        try
+          Value := FSession.GetField(FSections[FBindings[I].Section].Fields[FBindings[I].FieldIndex],
+            CurrentTarget, Key, Dyn);
+        except
+          on EGeneratorError do
+            Value := '';
+        end;
+      FBindings[I].Row.Enabled := Enabled;
+      SetControlValue(FBindings[I].Control, Value);
+      FBindings[I].Last := ControlValue(FBindings[I].Control);
+    end;
+    Key2 := SelectedKey;
+    if (not FSession.Loaded) or (CurrentTarget < 0) then
+      FEndpointHint.Caption := ''
+    else if Key2 = '' then
+      FEndpointHint.Caption := 'Select an endpoint in the list to edit its settings.'
+    else if FSession.EndpointEditable(CurrentTarget, Key2) then
+      FEndpointHint.Caption := 'Settings of ' + Key2
+    else
+      FEndpointHint.Caption := 'Tick the endpoint to edit its settings (an "all" target must first become an ' +
+        'explicit list: untick one endpoint, then tick it back).';
+  finally
+    FUpdating := False;
+  end;
+end;
+
+procedure TMainForm.RefreshTargetNames;
+var
+  I: Integer;
+begin
+  FUpdating := True;
+  try
+    for I := 0 to FSession.TargetCount - 1 do
+      if FTargets.Items[I] <> FSession.TargetName(I) then
+        FTargets.Items[I] := FSession.TargetName(I);
+  finally
+    FUpdating := False;
+  end;
+end;
+
+procedure TMainForm.FieldCommit(Sender: TObject);
+var
+  Binding: TFieldBinding;
+  Field: TGuiField;
+  Enabled: Boolean;
+  Key, Dyn, Value, Msg: string;
+begin
+  if FUpdating or (not FSession.Loaded) or (CurrentTarget < 0) then
+    Exit;
+  Binding := FBindings[(Sender as TWinControl).Tag];
+  Value := ControlValue(Binding.Control);
+  if Value = Binding.Last then
+    Exit;
+  ContextOf(Binding.Section, Enabled, Key, Dyn);
+  if not Enabled then
+    Exit;
+  Field := FSections[Binding.Section].Fields[Binding.FieldIndex];
+  if not FSession.SetField(Field, CurrentTarget, Key, Dyn, Value, Msg) then
+  begin
+    ShowMessageText(Msg);
+    Exit;
+  end;
+  FBindings[(Sender as TWinControl).Tag].Last := Value;
+  FJson.Text := FSession.Text;
+  if Field.Scope = fsRoot then
+    RefreshList
+  else
+    RefreshState;
+  if (Field.Scope = fsTarget) and (Length(Field.Path) = 1) and (Field.Path[0] = 'name') then
+    RefreshTargetNames;
+  ShowValidation;
+end;
+
+procedure TMainForm.FlushEdit;
+var
+  I: Integer;
+begin
+  for I := 0 to High(FBindings) do
+    if FBindings[I].Control = ActiveControl then
+    begin
+      FieldCommit(FBindings[I].Control);
+      Break;
+    end;
+end;
+
+procedure TMainForm.DynamicChange(Sender: TObject);
+begin
+  if not FUpdating then
+    RefreshFields;
+end;
+
+procedure TMainForm.DynamicAdd(Sender: TObject);
+var
+  Section: TGuiSection;
+  Name, Msg: string;
+begin
+  if (not FSession.Loaded) or (CurrentTarget < 0) then
+    Exit;
+  Section := FSections[(Sender as TButton).Tag];
+  Name := '';
+  if (not InputQuery('Add', Section.DynamicCaption + ' (e.g. ' + Section.DynamicExample + ')', Name)) or
+    (Trim(Name) = '') then
+    Exit;
+  Name := Trim(Name);
+  if not FSession.AddDynamic(Section, CurrentTarget, Name, Msg) then
+  begin
+    ShowMessageText(Msg);
+    Exit;
+  end;
+  FJson.Text := FSession.Text;
+  RefreshDynamics(Name);
+  RefreshFields;
+  RefreshState;
+  ShowValidation;
+end;
+
+procedure TMainForm.DynamicRemove(Sender: TObject);
+var
+  Section: TGuiSection;
+  Name: string;
+begin
+  if (not FSession.Loaded) or (CurrentTarget < 0) then
+    Exit;
+  Section := FSections[(Sender as TButton).Tag];
+  Name := FDynCombos[(Sender as TButton).Tag].Text;
+  if Name = '' then
+    Exit;
+  if MessageDlg(Format('Remove "%s" and all its values?', [Name]), mtConfirmation, [mbYes, mbNo], 0) <> mrYes then
+    Exit;
+  FSession.RemoveDynamic(Section, CurrentTarget, Name);
+  FJson.Text := FSession.Text;
+  RefreshDynamics('');
+  RefreshFields;
+  RefreshState;
+  ShowValidation;
+end;
+
+procedure TMainForm.ListSelectItem(Sender: TObject; Item: TListItem; Selected: Boolean);
+begin
+  if not FUpdating then
+    RefreshFields;
 end;
 
 function TMainForm.CurrentTarget: Integer;
@@ -326,6 +796,7 @@ begin
     FUpdating := False;
   end;
   RefreshState;
+  RefreshFields;
 end;
 
 procedure TMainForm.RefreshAll;
@@ -348,6 +819,7 @@ begin
     FTargets.ItemIndex := Previous;
   end;
   FJson.Text := FSession.Text;
+  RefreshDynamics('');
   RefreshList;
 end;
 
@@ -423,6 +895,7 @@ end;
 
 procedure TMainForm.SaveClick(Sender: TObject);
 begin
+  FlushEdit;
   if SaveSettings then
     ShowValidation;
 end;
@@ -434,6 +907,7 @@ var
   Prefix: string;
   Key: string;
 begin
+  FlushEdit;
   if not EnsureSaved then
     Exit;
   Prefix := '';
@@ -479,6 +953,7 @@ end;
 
 procedure TMainForm.TargetChange(Sender: TObject);
 begin
+  RefreshDynamics('');
   RefreshList;
 end;
 
@@ -516,6 +991,7 @@ begin
   else
     FJson.Text := FSession.Text;
   RefreshState;
+  RefreshFields;
 end;
 
 procedure TMainForm.ListCustomDraw(Sender: TCustomListView; Item: TListItem; State: TCustomDrawState;
@@ -527,6 +1003,7 @@ end;
 
 procedure TMainForm.FormCloseQuery(Sender: TObject; var CanClose: Boolean);
 begin
+  FlushEdit;
   if not FSession.Dirty then
     Exit;
   case MessageDlg('Save the changes to the settings file?', mtConfirmation, [mbYes, mbNo, mbCancel], 0) of

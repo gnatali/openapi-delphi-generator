@@ -31,11 +31,21 @@ function FormatJson(Value: TJSONValue): string;
 procedure WriteJsonFile(const FileName: string; Value: TJSONValue);
 
 type
+  /// <summary>Ou se trouve une valeur editee par formulaire : la racine du fichier, une cible, ou l'entree d'un
+  /// endpoint de la cible.</summary>
+  TFieldScope = (fsRoot, fsTarget, fsEndpoint);
+
+  /// <summary>Forme d'une valeur : texte, booleen, entier, liste de textes, liste d'entiers, table nom=valeur,
+  /// tableau d'objets {a, b} (une ligne "a=b"), tableau d'objets a une cle (une ligne "cle=valeur").
+  /// Le texte d'une valeur de liste ou de table est une ligne par element.</summary>
+  TFieldKind = (fkString, fkBool, fkInt, fkList, fkIntList, fkTable, fkPairArray, fkKeyedArray);
+
   TSettingsEditor = class
   strict private
     FRoot: TJSONObject;
     function TargetObject(Index: Integer): TJSONObject;
     function EndpointArray(Index: Integer): TJSONArray;
+    function ScopeObject(Scope: TFieldScope; Target: Integer; const Entry: string): TJSONObject;
     procedure Parse(const Text: string; out Root: TJSONObject);
   public
     destructor Destroy; override;
@@ -68,6 +78,24 @@ type
       const Value: string): Boolean;
     /// <summary>Ajoute Value a la liste de chaines ListName de la cible (creee au besoin) si elle n'y est pas.</summary>
     function AddToListIfAbsent(Index: Integer; const ListName, Value: string): Boolean;
+
+    /// <summary>Valeur de formulaire au chemin Path (relatif a la portee), en texte ; vide si absente.
+    /// Aux : noms des membres de fkPairArray (deux) ou cles permises de fkKeyedArray.</summary>
+    function ReadField(Scope: TFieldScope; Target: Integer; const Entry: string; const Path: array of string;
+      Kind: TFieldKind): string;
+    /// <summary>Ecrit la valeur ; un texte vide supprime la cle (et les objets parents devenus vides, sauf la
+    /// portee). Les autres cles, leur ordre et la position de la cle sont conserves. Leve EGeneratorError
+    /// (E-PARAM-ILLISIBLE) si le texte ne correspond pas a la forme, sans rien changer.</summary>
+    procedure WriteField(Scope: TFieldScope; Target: Integer; const Entry: string; const Path: array of string;
+      Kind: TFieldKind; const Aux: array of string; const Value: string);
+    /// <summary>Noms des cles de l'objet au chemin Path (vide s'il est absent).</summary>
+    function ChildNames(Scope: TFieldScope; Target: Integer; const Entry: string; const Path: array of string): TArray<string>;
+    /// <summary>Cree l'objet vide Name sous Path si absent. Rend True si cree.</summary>
+    function AddChildObject(Scope: TFieldScope; Target: Integer; const Entry: string; const Path: array of string;
+      const Name: string): Boolean;
+    /// <summary>Supprime la cle Name sous Path (et Path s'il devient vide).</summary>
+    procedure RemoveChild(Scope: TFieldScope; Target: Integer; const Entry: string; const Path: array of string;
+      const Name: string);
   end;
 
 implementation
@@ -592,6 +620,413 @@ begin
       Exit(False);
   List.Add(Value);
   Result := True;
+end;
+
+{ Edition par formulaire : valeurs a un chemin de la racine, d'une cible ou d'une entree d'endpoint }
+
+function TSettingsEditor.ScopeObject(Scope: TFieldScope; Target: Integer; const Entry: string): TJSONObject;
+var
+  Items: TJSONArray;
+  I: Integer;
+begin
+  Result := nil;
+  case Scope of
+    fsRoot: Result := FRoot;
+    fsTarget: Result := TargetObject(Target);
+    fsEndpoint:
+      begin
+        Items := EndpointArray(Target);
+        if Items <> nil then
+          for I := 0 to Items.Count - 1 do
+            if (EntryKey(Items.Items[I]) = Entry) and (Items.Items[I] is TJSONObject) then
+              Exit(TJSONObject(Items.Items[I]));
+        raise EGeneratorError.Create('E-ENDPOINT-DISPARU', 'The endpoint is not an entry of the target', Entry,
+          Format('targets[%d].endpoints', [Target]));
+      end;
+  end;
+  if Result = nil then
+    raise EGeneratorError.Create('E-PARAM-ILLISIBLE', Format('Target %d does not exist', [Target]), '', Format('targets[%d]', [Target]));
+end;
+
+/// <summary>Valeur au chemin (nil si absente ou si un parent n'est pas un objet).</summary>
+function FindAt(Root: TJSONObject; const Path: array of string): TJSONValue;
+var
+  I: Integer;
+begin
+  Result := Root;
+  for I := 0 to High(Path) do
+  begin
+    if not (Result is TJSONObject) then
+      Exit(nil);
+    Result := TJSONObject(Result).GetValue(Path[I]);
+  end;
+end;
+
+function PathText(const Path: array of string): string;
+var
+  S: string;
+begin
+  Result := '';
+  for S in Path do
+    if Result = '' then
+      Result := S
+    else
+      Result := Result + '.' + S;
+end;
+
+function ScalarText(Value: TJSONValue): string;
+begin
+  if Value is TJSONNumber then
+    Result := Value.ToJSON
+  else if Value is TJSONBool then
+    Result := LowerCase(Value.ToJSON)
+  else if Value is TJSONString then
+    Result := TJSONString(Value).Value
+  else
+    Result := Value.ToJSON;
+end;
+
+function LinesOf(const Text: string): TArray<string>;
+var
+  Parts: TArray<string>;
+  Part, Line: string;
+  List: TList<string>;
+begin
+  Parts := Text.Replace(#13#10, #10).Replace(#13, #10).Split([#10]);
+  List := TList<string>.Create;
+  try
+    for Part in Parts do
+    begin
+      Line := Part.Trim;
+      if Line <> '' then
+        List.Add(Line);
+    end;
+    Result := List.ToArray;
+  finally
+    List.Free;
+  end;
+end;
+
+procedure BadValue(const Path: array of string; const Msg: string);
+begin
+  raise EGeneratorError.Create('E-PARAM-ILLISIBLE', Format('"%s": %s', [PathText(Path), Msg]), '', PathText(Path));
+end;
+
+function SplitPair(const Line: string; const Path: array of string; out Name, Value: string): Boolean;
+var
+  P: Integer;
+begin
+  P := Pos('=', Line);
+  Result := P > 1;
+  if not Result then
+    BadValue(Path, Format('the line "%s" must be written name=value', [Line]));
+  Name := Line.Substring(0, P - 1).Trim;
+  Value := Line.Substring(P).Trim;
+  if Name = '' then
+    BadValue(Path, Format('the line "%s" has no name', [Line]));
+end;
+
+/// <summary>Valeur JSON construite depuis le texte ; leve E-PARAM-ILLISIBLE si le texte n'a pas la forme.</summary>
+function BuildValue(Kind: TFieldKind; const Path: array of string; const Aux: array of string;
+  const Text: string): TJSONValue;
+var
+  Line, Name, Val: string;
+  Obj, Item: TJSONObject;
+  Arr: TJSONArray;
+  Number: Integer;
+  Allowed: Boolean;
+  A: string;
+begin
+  Result := nil;
+  try
+    case Kind of
+      fkString:
+        Result := TJSONString.Create(Text.Trim);
+      fkBool:
+        if SameText(Text.Trim, 'true') then
+          Result := TJSONTrue.Create
+        else if SameText(Text.Trim, 'false') then
+          Result := TJSONFalse.Create
+        else
+          BadValue(Path, 'must be true or false');
+      fkInt:
+        if TryStrToInt(Text.Trim, Number) then
+          Result := TJSONNumber.Create(Number)
+        else
+          BadValue(Path, 'must be an integer');
+      fkList:
+        begin
+          Arr := TJSONArray.Create;
+          Result := Arr;
+          for Line in LinesOf(Text) do
+            Arr.Add(Line);
+        end;
+      fkIntList:
+        begin
+          Arr := TJSONArray.Create;
+          Result := Arr;
+          // un entier par ligne ou separes par des virgules
+          for Line in LinesOf(Text.Replace(',', #10)) do
+            if TryStrToInt(Line, Number) then
+              Arr.Add(Number)
+            else
+              BadValue(Path, Format('"%s" is not an integer', [Line]));
+        end;
+      fkTable:
+        begin
+          Obj := TJSONObject.Create;
+          Result := Obj;
+          for Line in LinesOf(Text) do
+          begin
+            SplitPair(Line, Path, Name, Val);
+            if Obj.GetValue(Name) <> nil then
+              Obj.RemovePair(Name).Free;
+            Obj.AddPair(Name, Val);
+          end;
+        end;
+      fkPairArray:
+        begin
+          Arr := TJSONArray.Create;
+          Result := Arr;
+          if Length(Aux) <> 2 then
+            BadValue(Path, 'the two member names are missing');
+          for Line in LinesOf(Text) do
+          begin
+            SplitPair(Line, Path, Name, Val);
+            Item := TJSONObject.Create;
+            Arr.AddElement(Item);
+            Item.AddPair(Aux[0], Name);
+            Item.AddPair(Aux[1], Val);
+          end;
+        end;
+      fkKeyedArray:
+        begin
+          Arr := TJSONArray.Create;
+          Result := Arr;
+          for Line in LinesOf(Text) do
+          begin
+            SplitPair(Line, Path, Name, Val);
+            Allowed := False;
+            for A in Aux do
+              if A = Name then
+                Allowed := True;
+            if not Allowed then
+              BadValue(Path, Format('"%s" is not one of the allowed keys', [Name]));
+            Item := TJSONObject.Create;
+            Arr.AddElement(Item);
+            Item.AddPair(Name, Val);
+          end;
+        end;
+    end;
+  except
+    Result.Free;
+    raise;
+  end;
+end;
+
+function TSettingsEditor.ReadField(Scope: TFieldScope; Target: Integer; const Entry: string;
+  const Path: array of string; Kind: TFieldKind): string;
+var
+  Value: TJSONValue;
+  Builder: TStringBuilder;
+  I: Integer;
+  Member: TJSONValue;
+  Pair: TJSONPair;
+begin
+  Result := '';
+  Value := FindAt(ScopeObject(Scope, Target, Entry), Path);
+  if Value = nil then
+    Exit;
+  Builder := TStringBuilder.Create;
+  try
+    case Kind of
+      fkString, fkBool, fkInt:
+        Builder.Append(ScalarText(Value));
+      fkList, fkIntList:
+        if Value is TJSONArray then
+          for I := 0 to TJSONArray(Value).Count - 1 do
+          begin
+            if I > 0 then
+              Builder.Append(sLineBreak);
+            Builder.Append(ScalarText(TJSONArray(Value).Items[I]));
+          end;
+      fkTable:
+        if Value is TJSONObject then
+          for I := 0 to TJSONObject(Value).Count - 1 do
+          begin
+            if I > 0 then
+              Builder.Append(sLineBreak);
+            Pair := TJSONObject(Value).Pairs[I];
+            Builder.Append(Pair.JsonString.Value).Append('=').Append(ScalarText(Pair.JsonValue));
+          end;
+      fkPairArray, fkKeyedArray:
+        if Value is TJSONArray then
+          for I := 0 to TJSONArray(Value).Count - 1 do
+          begin
+            if I > 0 then
+              Builder.Append(sLineBreak);
+            Member := TJSONArray(Value).Items[I];
+            if (Member is TJSONObject) and (TJSONObject(Member).Count > 0) then
+            begin
+              // pair : "premier=second" avec les valeurs ; cle unique : "cle=valeur"
+              if Kind = fkPairArray then
+              begin
+                Builder.Append(ScalarText(TJSONObject(Member).Pairs[0].JsonValue)).Append('=');
+                if TJSONObject(Member).Count > 1 then
+                  Builder.Append(ScalarText(TJSONObject(Member).Pairs[1].JsonValue));
+              end
+              else
+                Builder.Append(TJSONObject(Member).Pairs[0].JsonString.Value).Append('=')
+                  .Append(ScalarText(TJSONObject(Member).Pairs[0].JsonValue));
+            end;
+          end;
+    end;
+    Result := Builder.ToString;
+  finally
+    Builder.Free;
+  end;
+end;
+
+/// <summary>Retire la cle au chemin, puis les objets parents devenus vides (jamais la racine donnee).</summary>
+procedure RemoveAt(Root: TJSONObject; const Path: array of string);
+var
+  Chain: TArray<TJSONObject>;
+  I: Integer;
+  Next: TJSONValue;
+begin
+  SetLength(Chain, Length(Path));
+  Chain[0] := Root;
+  for I := 1 to High(Path) do
+  begin
+    Next := Chain[I - 1].GetValue(Path[I - 1]);
+    if not (Next is TJSONObject) then
+      Exit;
+    Chain[I] := TJSONObject(Next);
+  end;
+  if Chain[High(Path)].GetValue(Path[High(Path)]) = nil then
+    Exit;
+  Chain[High(Path)].RemovePair(Path[High(Path)]).Free;
+  for I := High(Path) downto 1 do
+    if Chain[I].Count = 0 then
+      Chain[I - 1].RemovePair(Path[I - 1]).Free
+    else
+      Break;
+end;
+
+/// <summary>Place Value au chemin (objets intermediaires crees) en gardant la position d'une cle existante.
+/// Prend Value.</summary>
+procedure PlaceAt(Root: TJSONObject; const Path: array of string; Value: TJSONValue);
+var
+  Parent: TJSONObject;
+  I, J: Integer;
+  Next: TJSONValue;
+begin
+  Parent := Root;
+  try
+    for I := 0 to High(Path) - 1 do
+    begin
+      Next := Parent.GetValue(Path[I]);
+      if Next = nil then
+      begin
+        Next := TJSONObject.Create;
+        Parent.AddPair(Path[I], Next);
+      end
+      else if not (Next is TJSONObject) then
+        BadValue(Slice(Path, I + 1), 'must be a JSON object');
+      Parent := TJSONObject(Next);
+    end;
+    for J := 0 to Parent.Count - 1 do
+      if Parent.Pairs[J].JsonString.Value = Path[High(Path)] then
+      begin
+        if Parent.Pairs[J].JsonValue.ToJSON = Value.ToJSON then
+        begin
+          Value.Free;
+          Exit;
+        end;
+        Parent.Pairs[J].JsonValue := Value;
+        Exit;
+      end;
+    Parent.AddPair(Path[High(Path)], Value);
+  except
+    Value.Free;
+    raise;
+  end;
+end;
+
+procedure TSettingsEditor.WriteField(Scope: TFieldScope; Target: Integer; const Entry: string;
+  const Path: array of string; Kind: TFieldKind; const Aux: array of string; const Value: string);
+var
+  Root: TJSONObject;
+  New: TJSONValue;
+begin
+  if Length(Path) = 0 then
+    raise EGeneratorError.Create('E-PARAM-ILLISIBLE', 'A field needs a path');
+  Root := ScopeObject(Scope, Target, Entry);
+  if Value.Trim = '' then
+  begin
+    RemoveAt(Root, Path);
+    Exit;
+  end;
+  New := BuildValue(Kind, Path, Aux, Value);
+  // une liste ou une table sans element equivaut a une valeur absente
+  if ((New is TJSONArray) and (TJSONArray(New).Count = 0)) or ((New is TJSONObject) and (TJSONObject(New).Count = 0)) then
+  begin
+    New.Free;
+    RemoveAt(Root, Path);
+    Exit;
+  end;
+  PlaceAt(Root, Path, New);
+end;
+
+function TSettingsEditor.ChildNames(Scope: TFieldScope; Target: Integer; const Entry: string;
+  const Path: array of string): TArray<string>;
+var
+  Value: TJSONValue;
+  I: Integer;
+begin
+  Result := nil;
+  Value := FindAt(ScopeObject(Scope, Target, Entry), Path);
+  if Value is TJSONObject then
+  begin
+    SetLength(Result, TJSONObject(Value).Count);
+    for I := 0 to TJSONObject(Value).Count - 1 do
+      Result[I] := TJSONObject(Value).Pairs[I].JsonString.Value;
+  end;
+end;
+
+function TSettingsEditor.AddChildObject(Scope: TFieldScope; Target: Integer; const Entry: string;
+  const Path: array of string; const Name: string): Boolean;
+var
+  Full: TArray<string>;
+  Root: TJSONObject;
+  Parent: TJSONValue;
+  I: Integer;
+begin
+  Root := ScopeObject(Scope, Target, Entry);
+  Parent := FindAt(Root, Path);
+  if (Parent <> nil) and (not (Parent is TJSONObject)) then
+    BadValue(Path, 'must be a JSON object');
+  if (Parent is TJSONObject) and (TJSONObject(Parent).GetValue(Name) <> nil) then
+    Exit(False);
+  SetLength(Full, Length(Path) + 1);
+  for I := 0 to High(Path) do
+    Full[I] := Path[I];
+  Full[High(Full)] := Name;
+  PlaceAt(Root, Full, TJSONObject.Create);
+  Result := True;
+end;
+
+procedure TSettingsEditor.RemoveChild(Scope: TFieldScope; Target: Integer; const Entry: string;
+  const Path: array of string; const Name: string);
+var
+  Full: TArray<string>;
+  I: Integer;
+begin
+  SetLength(Full, Length(Path) + 1);
+  for I := 0 to High(Path) do
+    Full[I] := Path[I];
+  Full[High(Full)] := Name;
+  RemoveAt(ScopeObject(Scope, Target, Entry), Full);
 end;
 
 end.

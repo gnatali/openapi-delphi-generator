@@ -78,6 +78,7 @@
         <DCCReference Include="..\Source\OpenApiGen.Settings.pas"/>
         <DCCReference Include="..\Source\OpenApiGen.SettingsEditor.pas"/>
         <DCCReference Include="..\Source\OpenApiGen.Project.pas"/>
+        <DCCReference Include="OpenApiGui.Sections.pas"/>
         <DCCReference Include="OpenApiGui.Session.pas"/>
         <DCCReference Include="OpenApiGui.MainForm.pas"/>
         <BuildConfiguration Include="Base">
