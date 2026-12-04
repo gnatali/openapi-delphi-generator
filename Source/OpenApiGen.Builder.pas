@@ -487,6 +487,7 @@ begin
 
   Helper := ServiceClass.AddProcedure(BatchName, mvPrivate);
   GenerateServiceClassMethod(Helper, MetaMethod, Split.Statuses);
+  Helper.Comments.Clear; // la documentation des parametres reste sur la methode publique
   GenerateSplitMerge(ServiceClass, MergeName, MetaMethod);
 
   // Methode publique : meme signature que celle de l'interface
@@ -736,10 +737,22 @@ end;
 function TOpenApiImporter.GenerateArrayType(ArrType: TArrayMetaType): TCodeTypeAliasDeclaration;
 var
   CodeType: TCodeTypeAliasDeclaration;
-  ArrayType: string;
+  ArrayType, Ignored: string;
 begin
   Result := FDtoUnit.FindAlias(ArrType.TypeName);
   if Result <> nil then Exit;
+
+  // Type tableau declare a la main dans une unite citee par uses.model (externalTypes) : pas d'alias, mais les
+  // convertisseurs JSON restent generes
+  if Options.DtoOptions.ExternalTypes.TryMap(ArrType.TypeName, Ignored) then
+  begin
+    if not Options.XDataService then
+    begin
+      GenerateArraySerialization(ArrType);
+      GenerateArrayDeserialization(ArrType);
+    end;
+    Exit;
+  end;
 
   if Options.XDataService then
     ArrayType := Format('TArray<%s>', [ArrType.ItemType.TypeName])

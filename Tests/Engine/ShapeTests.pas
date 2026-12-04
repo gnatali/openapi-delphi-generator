@@ -1,7 +1,7 @@
 unit ShapeTests;
 
 { Tests du jalon M7 : tuples (prefixItems), dictionnaires (additionalProperties), branches nulles d'OpenAPI 3.1,
-  type des cles (keyTypes), noms par la table names.schema. }
+  type des cles (keyTypes), noms par la table names.schema, types tableau externes (externalTypes, M9). }
 
 interface
 
@@ -228,6 +228,70 @@ begin
   Check(Code = 'E-PARAM-ILLISIBLE|targets[0].keyTypes.Building.prices', 'parametrage : keyTypes doit contenir des textes');
 end;
 
+const
+  // Un parametre de requete tableau de textes : le generateur le type par l'alias stringArray
+  TagsDoc = '{''openapi'':''3.0.0'',''info'':{''title'':''t'',''version'':''1''},''servers'':[{''url'':''http://h/''}],''paths'':{' +
+    '''/t'':{''get'':{''operationId'':''getT'',''parameters'':[{''name'':''codes'',''in'':''query'',''schema'':{''type'':''array'',''items'':{''type'':''string''}}}],' +
+    '''responses'':{''200'':{''description'':''ok'',''content'':{''application/json'':{''schema'':{''type'':''object'',''properties'':{''a'':{''type'':''string''}}}}}}}}}},' +
+    '''components'':{''schemas'':{}}}';
+
+// externalTypes (M9, D45) : l'alias d'un type tableau declare a la main n'est pas ecrit, les convertisseurs le sont
+procedure TestExternalTypes;
+const
+  Head = '{''version'':1,''swagger'':''x.json'',''targets'':[{''name'':''V3'',''outputDir'':''out'',';
+var
+  R: TGenResult;
+  Dtos, Json, Code: string;
+  S: TSettings;
+  Options: TBuilderOptions;
+begin
+  Check(Gen(TagsDoc, nil, R), 'externalTypes : generation par defaut');
+  Dtos := FileText(R.Files, 'DemoDtos.pas');
+  Check(Pos('stringArray = array of string;', Dtos) > 0, 'externalTypes : par defaut, l''alias est ecrit');
+
+  Check(Gen(TagsDoc, procedure(O: TBuilderOptions)
+    begin
+      O.DtoOptions.ExternalTypes.Require('stringArray', '');
+    end, R), 'externalTypes : generation');
+  Dtos := FileText(R.Files, 'DemoDtos.pas');
+  Json := FileText(R.Files, 'DemoJson.pas');
+  Check(Pos('Codes: stringArray', FileText(R.Files, 'DemoClient.pas')) > 0, 'externalTypes : le type reste utilise par le parametre');
+  Check(Pos('stringArray = array of string', Dtos) = 0, 'externalTypes : alias non ecrit');
+  Check(Pos('function stringArrayFromJson(Source: string): stringArray;', Json) > 0, 'externalTypes : convertisseur JSON conserve');
+  Check(Pos('function stringArrayToJson(', Json) > 0, 'externalTypes : serialisation conservee');
+
+  // Entree qui ne correspond a aucun type tableau genere : E-MAPPING-INUTILE
+  Check(not Gen(TagsDoc, procedure(O: TBuilderOptions)
+    begin
+      O.DtoOptions.ExternalTypes.Require('integerArray', '');
+    end, R), 'externalTypes : entree inutile, echec');
+  Check(Count(R, llError, 'E-MAPPING-INUTILE', 'externalTypes: "integerArray"') = 1, 'externalTypes : E-MAPPING-INUTILE');
+
+  // Parametrage
+  S := ParseSettings(J(Head + '''externalTypes'':[''stringArray''],''endpoints'':''all''}]}'), 'C:\tmp');
+  try
+    Check((Length(S.Targets[0].ExternalTypes) = 1) and (S.Targets[0].ExternalTypes[0] = 'stringArray'), 'parametrage : externalTypes lu');
+    Options := S.BuildOptions(S.Targets[0]);
+    try
+      Check(Length(Options.DtoOptions.ExternalTypes.UnusedRequired) = 1, 'parametrage : externalTypes exige');
+    finally
+      Options.Free;
+    end;
+  finally
+    S.Free;
+  end;
+
+  Code := '';
+  try
+    S := ParseSettings(J(Head + '''externalTypes'':{''a'':1},''endpoints'':''all''}]}'), 'C:\tmp');
+    S.Free;
+  except
+    on E: EGeneratorError do
+      Code := E.Code;
+  end;
+  Check(Code = 'E-PARAM-ILLISIBLE', 'parametrage : externalTypes doit etre une liste de textes');
+end;
+
 procedure RunShapeTests;
 begin
   Writeln;
@@ -237,6 +301,7 @@ begin
   TestTupleNames;
   TestErrors;
   TestSettingsKeyTypes;
+  TestExternalTypes;
 end;
 
 end.

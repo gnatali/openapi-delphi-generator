@@ -10,7 +10,7 @@ unit OpenApiGen.Settings;
                    "units": { "client": "A.Client", "model": "A.Modele", "json": "A.Json" },
                    "interfaceGuids": { "IStoreService": "{GUID}" },
                    "names": { "service": {}, "method": {}, "param": {}, "schema": {} },
-                   "keyTypes": { "Schema.property": "Integer" },
+                   "keyTypes": { "Schema.property": "Integer" }, "externalTypes": [ "stringArray" ],
                    "clientConfig": { "class": "TMyConfig", "unit": "My.Config", "isValide": true,
                                      "constructorParams": [ { "name": "pURL", "type": "String" } ],
                                      "args": [ { "param": "pURL" }, { "literal": "text" } ] },
@@ -103,6 +103,8 @@ type
     NamesSchema: TArray<TNamePair>;
     /// <summary>Type des cles des dictionnaires (M7, D32) : "Schema.propriete" ou nom du dictionnaire -> String ou Integer.</summary>
     KeyTypes: TArray<TNamePair>;
+    /// <summary>Types tableau declares a la main (M9, D45) : leur alias n'est pas ecrit dans l'unite du modele.</summary>
+    ExternalTypes: TArray<string>;
     /// <summary>Classe de configuration du client ecrite a la main (M8a) ; HasClientConfig faux : rien de declare.</summary>
     HasClientConfig: Boolean;
     ClientConfigClass: string;
@@ -199,6 +201,7 @@ var
   CheckEntry: TCheckErrorEntry;
   StatusItem: TStatusText;
   SplitItem: TUrlSplitSetting;
+  ExternalName: string;
 begin
   Result := TBuilderOptions.Create;
   try
@@ -232,6 +235,8 @@ begin
       Result.DtoOptions.ClassNaming.Require(Item.Name, Item.Value);
     for Item in Target.KeyTypes do
       Result.DtoOptions.KeyTypes.Require(Item.Name, Item.Value);
+    for ExternalName in Target.ExternalTypes do
+      Result.DtoOptions.ExternalTypes.Require(ExternalName, '');
     if Target.HasClientConfig then
     begin
       Result.ClientConfig.ConfigClass := Target.ClientConfigClass;
@@ -701,7 +706,7 @@ var
   I: Integer;
   GuidPath: string;
 begin
-  CheckKeys(Obj, Path, ['name', 'outputDir', 'units', 'output', 'uses', 'interfaceGuids', 'responseFragments', 'schemaReplacements', 'names', 'keyTypes', 'clientConfig', 'checkError', 'maxUrlLength', 'endpoints']);
+  CheckKeys(Obj, Path, ['name', 'outputDir', 'units', 'output', 'uses', 'interfaceGuids', 'responseFragments', 'schemaReplacements', 'names', 'keyTypes', 'externalTypes', 'clientConfig', 'checkError', 'maxUrlLength', 'endpoints']);
   Target.Name := GetString(Obj, Path, 'name', True);
   Target.OutputDir := GetString(Obj, Path, 'outputDir', True);
 
@@ -764,6 +769,7 @@ begin
   end;
 
   Target.KeyTypes := GetNameTable(Obj, Path, 'keyTypes');
+  Target.ExternalTypes := GetStringList(Obj, Path, 'externalTypes');
   if Obj.GetValue('maxUrlLength') <> nil then
   begin
     if (not (Obj.GetValue('maxUrlLength') is TJSONNumber)) or (TJSONNumber(Obj.GetValue('maxUrlLength')).AsInt < 256) or

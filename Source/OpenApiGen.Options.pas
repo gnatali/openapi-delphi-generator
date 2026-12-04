@@ -49,6 +49,7 @@ type
     FPropNaming: TNamingOptions;
     FFieldNaming: TNamingOptions;
     FKeyTypes: TNamingOptions;
+    FExternalTypes: TNamingOptions;
     FAddXmlDoc: Boolean;
   public
     constructor Create;
@@ -59,6 +60,10 @@ type
     /// <summary>Type des cles d'un dictionnaire (D32) : "Schema.propriete" ou nom du dictionnaire -> String ou Integer.
     /// Utilise Mapping et Require seulement ; une entree jamais utilisee est une erreur du mode parametrage.</summary>
     property KeyTypes: TNamingOptions read FKeyTypes;
+    /// <summary>Types tableau declares a la main dans une unite de uses.model (M9, D45) : leur alias (`stringArray =
+    /// array of string`) n'est pas ecrit, les convertisseurs JSON le sont toujours. Utilise Mapping (valeur vide) et
+    /// Require seulement ; une entree jamais utilisee est une erreur du mode parametrage.</summary>
+    property ExternalTypes: TNamingOptions read FExternalTypes;
     property AddXmlDoc: Boolean read FAddXmlDoc write FAddXmlDoc;
   end;
 
@@ -293,6 +298,7 @@ begin
   FPropNaming := TNamingOptions.Create;
   FFieldNaming := TNamingOptions.Create;
   FKeyTypes := TNamingOptions.Create;
+  FExternalTypes := TNamingOptions.Create;
 
   // Defaults
   FClassNaming.PascalCase := True;
@@ -308,6 +314,7 @@ end;
 
 destructor TDtoOptions.Destroy;
 begin
+  FExternalTypes.Free;
   FKeyTypes.Free;
   FFieldNaming.Free;
   FPropNaming.Free;
