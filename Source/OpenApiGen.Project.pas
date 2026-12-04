@@ -12,7 +12,8 @@ interface
 uses
   System.SysUtils,
   OpenApiGen.Logging,
-  OpenApiGen.Engine;
+  OpenApiGen.Engine,
+  OpenApiGen.Init;
 
 type
   TProjectMode = (pmGenerate, pmCheck);
@@ -101,12 +102,26 @@ type
 
 function RunComplete(const Request: TCompleteRequest): TCompleteResult;
 
+type
+  TInitResult = record
+    /// <summary>0 reussi, 2 erreur.</summary>
+    ExitCode: Integer;
+    /// <summary>Ce qui a ete cree : fichier, swagger, cible, mode, endpoints, interfaces.</summary>
+    Report: string;
+    Build: TInitBuild;
+    Messages: TArray<TLogMessage>;
+  end;
+
+/// <summary>Cree le parametrage Request.SettingsFile depuis le swagger (OpenApiGen.Init). Refuse d'ecraser un
+/// fichier existant.</summary>
+function RunInit(const Request: TInitRequest): TInitResult;
+
 function FileStatusText(Status: TFileStatus): string;
 
 implementation
 
 uses
-  System.Classes, System.IOUtils, System.JSON, System.Generics.Collections,
+  System.Classes, System.IOUtils, System.JSON, System.StrUtils, System.Generics.Collections,
   OpenApiGen.Options,
   OpenApiGen.Output,
   OpenApiGen.Responses,
@@ -822,6 +837,71 @@ begin
   Result.Report := Lines.Text;
   Lines.Free;
   Result.Messages := Collector.ToArray;
+end;
+
+{ Init (creation d'un parametrage depuis un swagger) }
+
+function RunInit(const Request: TInitRequest): TInitResult;
+var
+  Collector: TCollectingLogger;
+  Logger: ILogger;
+  Editor: TSettingsEditor;
+  Lines: TStringList;
+  Build: TInitBuild;
+  Inner: TInitRequest;
+  Msg: TLogMessage;
+begin
+  Result := Default(TInitResult);
+  Collector := TCollectingLogger.Create(Request.Logger);
+  Logger := Collector;
+  Build := Default(TInitBuild);
+  Editor := TSettingsEditor.Create;
+  Lines := TStringList.Create;
+  try
+    try
+      if Request.SettingsFile = '' then
+        raise EGeneratorError.Create('E-PARAM-ILLISIBLE', 'No settings file name given', '', 'settings');
+      if TFile.Exists(Request.SettingsFile) then
+        raise EGeneratorError.Create('E-ECRITURE',
+          Format('The settings file "%s" already exists: it is not overwritten', [Request.SettingsFile]));
+      Inner := Request;
+      Inner.Logger := Logger;
+      Build := BuildInitialSettings(Inner);
+      Result.Build := Build;
+      if not Build.Success then
+        raise ECompleteFailed.Create('Init failed'); // les messages sont deja dans le journal
+      // Le parametrage cree doit etre valide avant d'etre ecrit
+      Editor.LoadFromText(Build.Text);
+      if not Editor.Validate(TPath.GetDirectoryName(TPath.GetFullPath(Request.SettingsFile)), Msg) then
+        raise EGeneratorError.Create(Msg.Code, 'The created settings would be invalid: ' + Msg.Text, Msg.EndpointKey, Msg.JsonPath);
+      TDirectory.CreateDirectory(TPath.GetDirectoryName(TPath.GetFullPath(Request.SettingsFile)));
+      Editor.SaveToFile(Request.SettingsFile);
+      Lines.Add('created ' + Request.SettingsFile);
+      Lines.Add(Format('target %s: client %s, %s', [Build.TargetName, Build.ClientName,
+        IfThen(Build.Mode = TServiceSolvingMode.MultipleClientsFromFirstTagAndOperationId, 'one service per tag', 'single client')]));
+      Lines.Add(Format('%d endpoint(s) listed, %d skipped, %d interface GUID(s) generated', [Build.EndpointCount,
+        Build.SkippedCount, Length(Build.Interfaces)]));
+      Result.ExitCode := 0;
+    except
+      on E: ECompleteFailed do
+        Result.ExitCode := 2;
+      on E: EGeneratorError do
+      begin
+        Result.ExitCode := 2;
+        LogErrorTyped(Logger, E);
+      end;
+      on E: Exception do
+      begin
+        Result.ExitCode := 2;
+        LogError(Logger, 'E-ECRITURE', E.ClassName + ': ' + E.Message, '');
+      end;
+    end;
+  finally
+    Result.Report := Lines.Text;
+    Lines.Free;
+    Editor.Free;
+    Result.Messages := Collector.ToArray;
+  end;
 end;
 
 end.

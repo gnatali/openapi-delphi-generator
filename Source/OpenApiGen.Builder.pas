@@ -1472,6 +1472,8 @@ begin
   Service := FClientUnit.FindType(MetaService.InterfaceName);
   if Service <> nil then Exit(Service);
 
+  if Options.ServiceOptions.RecordNames and (Options.ServiceOptions.RecordedInterfaces.IndexOf(MetaService.InterfaceName) < 0) then
+    Options.ServiceOptions.RecordedInterfaces.Add(MetaService.InterfaceName);
   Service := TCodeTypeDeclaration.Create;
   FClientUnit._Types.Add(Service);
   Service.IsInterface := True;

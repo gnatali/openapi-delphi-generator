@@ -19,6 +19,8 @@ type
     Path: string;
     OperationId: string;
     Summary: string;
+    /// <summary>Premier tag de l'operation (vide si elle n'en a pas).</summary>
+    Tag: string;
   end;
 
 /// <summary>Toutes les operations du document, dans l'ordre du swagger. Aucun schema n'est lu.</summary>
@@ -73,6 +75,16 @@ begin
     Result := '';
 end;
 
+function FirstTag(Operation: TJSONObject): string;
+var
+  Value: TJSONValue;
+begin
+  Result := '';
+  Value := Operation.GetValue('tags');
+  if (Value is TJSONArray) and (TJSONArray(Value).Count > 0) and (TJSONArray(Value).Items[0] is TJSONString) then
+    Result := TJSONString(TJSONArray(Value).Items[0]).Value;
+end;
+
 function ListEndpoints(Root: TJSONObject): TArray<TEndpointInfo>;
 var
   Paths: TJSONObject;
@@ -98,6 +110,7 @@ begin
               Info.Key := EndpointKey(Info.HttpMethod, Info.Path);
               Info.OperationId := StringMember(TJSONObject(Item.Pairs[J].JsonValue), 'operationId');
               Info.Summary := StringMember(TJSONObject(Item.Pairs[J].JsonValue), 'summary');
+              Info.Tag := FirstTag(TJSONObject(Item.Pairs[J].JsonValue));
               List.Add(Info);
             end;
         end;

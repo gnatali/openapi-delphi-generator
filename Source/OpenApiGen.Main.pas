@@ -17,6 +17,7 @@ uses
   OpenApiGen.Logging,
   OpenApiGen.Output,
   OpenApiGen.Engine,
+  OpenApiGen.Init,
   OpenApiGen.Project;
 
 function ProductVersion: string;
@@ -116,7 +117,34 @@ begin
   ExitCode := Response.ExitCode;
 end;
 
-// Vrai si la ligne de commande contient l'option -s / --settings (avant l'analyse complete)
+// Creation d'un parametrage depuis un swagger (-init) : rapport sur la sortie standard, messages sur la sortie d'erreur, codes 0/2
+procedure RunInitCommand(const GenOptions: TGeneratorOptions; Options: TBuilderOptions);
+var
+  Logger: TConsoleLogger;
+  LoggerRef: ILogger;
+  Request: TInitRequest;
+  Response: TInitResult;
+begin
+  Logger := TConsoleLogger.Create;
+  LoggerRef := Logger;
+  Logger.StructuredOutput := True;
+  Request := Default(TInitRequest);
+  Request.Swagger := GenOptions.InputDocument;
+  Request.SettingsFile := GenOptions.InitFile;
+  if GenOptions.NameGiven then
+    Request.ClientName := Options.ClientName;
+  Request.TargetName := GenOptions.TargetName;
+  Request.OutputDir := GenOptions.OutputFolder;
+  Request.DocumentUrl := Options.DocumentUrl;
+  Request.ModeGiven := GenOptions.ModeGiven;
+  Request.Mode := Options.ServiceOptions.SolvingMode;
+  Request.Logger := LoggerRef;
+  Response := RunInit(Request);
+  Write(Response.Report);
+  ExitCode := Response.ExitCode;
+end;
+
+// Vrai si la ligne de commande contient l'option -s / --settings ou -init (avant l'analyse complete)
 function HasSettingsArgument: Boolean;
 var
   I, P: Integer;
@@ -133,7 +161,7 @@ begin
       P := Pos('=', Name);
     if P > 0 then
       Name := Copy(Name, 1, P - 1);
-    if SameText(Name, 's') or SameText(Name, 'settings') then
+    if SameText(Name, 's') or SameText(Name, 'settings') or SameText(Name, 'init') then
       Exit(True);
   end;
   Result := False;
@@ -155,6 +183,15 @@ begin
     Options := TBuilderOptions.Create;
     try
       Parsed := ParseCommandLine(GenOptions, Options);
+      if GenOptions.InitFile <> '' then
+      begin
+        if Parsed then
+          RunInitCommand(GenOptions, Options)
+        else
+        if not GenOptions.HelpRequested then
+          ExitCode := 2;
+      end
+      else
       if GenOptions.SettingsFile <> '' then
       begin
         // Mode parametrage : 2 pour une ligne de commande invalide (E-ARGS)

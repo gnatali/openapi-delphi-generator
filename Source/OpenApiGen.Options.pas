@@ -106,6 +106,7 @@ type
     FEndpointNames: TObjectDictionary<string, TEndpointNames>;
     FRecordNames: Boolean;
     FRecorded: TObjectDictionary<string, TRecordedEndpoint>;
+    FRecordedInterfaces: TStringList;
     FMethodNaming: TNamingOptions;
     FServiceNaming: TNamingOptions;
     FInterfaceNaming: TNamingOptions;
@@ -135,6 +136,8 @@ type
     property RecordNames: Boolean read FRecordNames write FRecordNames;
     /// <summary>Noms finals consignes, indexes par cle normalisee (D13) ; rempli seulement avec RecordNames.</summary>
     property Recorded: TObjectDictionary<string, TRecordedEndpoint> read FRecorded;
+    /// <summary>Noms des interfaces de service generees (commande « init ») ; rempli seulement avec RecordNames.</summary>
+    property RecordedInterfaces: TStringList read FRecordedInterfaces;
   end;
 
   TGeneratorOptions = class
@@ -148,7 +151,16 @@ type
     FTargetName: string;
     FApply: Boolean;
     FComplete: Boolean;
+    FInitFile: string;
+    FModeGiven: Boolean;
+    FNameGiven: Boolean;
   public
+    /// <summary>Vrai si -n a ete donne (sinon -init deduit le nom du client du titre du swagger).</summary>
+    property NameGiven: Boolean read FNameGiven write FNameGiven;
+    /// <summary>Creation d'un parametrage (-init) a partir du swagger -i : fichier a creer ; vide = pas de creation.</summary>
+    property InitFile: string read FInitFile write FInitFile;
+    /// <summary>Vrai si -m a ete donne (sinon -init choisit le mode selon les tags du swagger).</summary>
+    property ModeGiven: Boolean read FModeGiven write FModeGiven;
     /// <summary>Mode parametrage (-s) : fichier de parametrage ; vide = mode historique (-i -o ...).</summary>
     property SettingsFile: string read FSettingsFile write FSettingsFile;
     /// <summary>Mode parametrage : comparer sans ecrire (-check).</summary>
@@ -377,6 +389,7 @@ begin
   inherited Create;
   FEndpointNames := TObjectDictionary<string, TEndpointNames>.Create([doOwnsValues]);
   FRecorded := TObjectDictionary<string, TRecordedEndpoint>.Create([doOwnsValues]);
+  FRecordedInterfaces := TStringList.Create;
   FMaxUrlLength := 2000;
   FInterfaceGuids := TStringMapping.Create;
   FMethodNaming := TNamingOptions.Create;
@@ -411,6 +424,7 @@ begin
   FParamNaming.Free;
   FEndpointNames.Free;
   FRecorded.Free;
+  FRecordedInterfaces.Free;
   inherited;
 end;
 

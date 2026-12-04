@@ -177,6 +177,7 @@ begin
       if E is EOpenApiAnalyzerException then
       begin
         Method.Ignore := True;
+        ForgetEndpoint(HttpMethod, Path);
         ErrorMsg := Format('Import of %s %s failed: %s', [HttpMethod, Path, E.Message]);
         Logger.Warning(ErrorMsg);
       end

@@ -95,6 +95,17 @@ try {
   $r = Invoke-Gen ('-s:"{0}" -check' -f $bad)
   Assert-Code '-s avec un swagger absent' $r 2
 
+  # -init : cree un parametrage valide, refuse d'ecraser, codes 0/2
+  $created = Join-Path $work 'created\settings.json'
+  Assert-Code '-init depuis un swagger' (Invoke-Gen ('-i:"{0}" -init:"{1}"' -f (Join-Path $work 'specs\petstore3.json'), $created)) 0
+  Assert-Code '-init : le parametrage cree se genere' (Invoke-Gen ('-s:"{0}"' -f $created)) 0
+  Assert-Code '-init : le parametrage cree se verifie' (Invoke-Gen ('-s:"{0}" -check' -f $created)) 0
+  $r = Invoke-Gen ('-i:"{0}" -init:"{1}"' -f (Join-Path $work 'specs\petstore3.json'), $created)
+  Assert-Code '-init sur un fichier existant' $r 2
+  if ($r.Err -notmatch 'E-ECRITURE') { Write-Host '[ECHEC] E-ECRITURE absent de la sortie d''erreur'; $failed++ } else { Write-Host '[OK]    E-ECRITURE sur la sortie d''erreur' }
+  Assert-Code '-init sans -i' (Invoke-Gen ('-init:"{0}"' -f (Join-Path $work 'x.json'))) 2
+  Assert-Code '-init avec -s (incompatibles)' (Invoke-Gen ('-i:"{0}" -init:"{1}" -s:"{2}"' -f (Join-Path $work 'specs\petstore3.json'), (Join-Path $work 'y.json'), $settings)) 2
+
   # Mode historique : codes 0 et 1 seulement
   Assert-Code '-check sans -s' (Invoke-Gen '-check') 1
   Assert-Code 'mode historique sans -i' (Invoke-Gen '-o:x') 1

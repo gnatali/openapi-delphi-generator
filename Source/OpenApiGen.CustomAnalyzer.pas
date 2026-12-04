@@ -47,6 +47,8 @@ type
     function ProcessNaming(const S: string; Options: TNamingOptions): string;
     /// <summary>Annonce l'endpoint analyse : les noms imposes par le parametrage (M6b) lui sont appliques.</summary>
     procedure BeginEndpoint(const HttpMethod, Path: string);
+    /// <summary>L'endpoint est ignore (non importable hors mode strict) : il n'est plus consigne par RecordNames.</summary>
+    procedure ForgetEndpoint(const HttpMethod, Path: string);
     /// <summary>Remplace service et methode par ceux que le parametrage impose a l'endpoint courant.</summary>
     procedure ApplyEndpointNames(var ServiceName, MethodName: string);
     /// <summary>Decoupage d'URL declare pour l'endpoint courant (M8c, D31) : verifie le parametre et la propriete de fusion
@@ -800,6 +802,12 @@ begin
     FRecording := TRecordedEndpoint.Create;
     FOptions.ServiceOptions.Recorded.AddOrSetValue(Key, FRecording);
   end;
+end;
+
+procedure TOpenApiCustomAnalyzer.ForgetEndpoint(const HttpMethod, Path: string);
+begin
+  FRecording := nil;
+  FOptions.ServiceOptions.Recorded.Remove(EndpointKey(HttpMethod, Path));
 end;
 
 procedure TOpenApiCustomAnalyzer.ApplyUrlSplit(Method: TMetaMethod; const HttpMethod, Path: string);

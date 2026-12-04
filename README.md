@@ -209,6 +209,7 @@ For a project that is regenerated over time, a settings file (JSON) replaces `-i
 
 | Command | Description |
 | --- | --- |
+| `-i:<swagger> -init:<settings.json> [-o:<folder>] [-n:<name>] [-m:<mode>] [-u:<url>] [-target:<name>]` | Create a settings file from a swagger, to start a project: one target listing every importable endpoint, the client name taken from the document title (or `-n`), one service per tag when every operation has a tag (or `-m`), a random GUID for every service interface, the output folder `src` (or `-o`, relative to the settings file). An existing file is never overwritten. The result is complete: `-s` generates it right away. |
 | `-s:<settings.json>` | Generate every target (only the schemas reachable from the selected endpoints are generated). |
 | `-s:<settings.json> -check` | Compare the generated files with the files on disk without writing anything. Exit code `0` identical, `1` differences, `2` error. |
 | `-s:<settings.json> -complete [-target:<name>] [-apply]` | Print the default Delphi names (service, method, parameters) of the target endpoints that have no explicit name in the file. With `-apply`, write them into the settings, adding the missing keys only and never changing an existing value, so that the names are visible, reviewable and frozen. Running it twice changes nothing. The target must list its endpoints (`"all"` is refused). |

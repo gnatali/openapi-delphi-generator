@@ -34,6 +34,7 @@ uses
   OpenApiGen.EndpointKeys in 'OpenApiGen.EndpointKeys.pas',
   OpenApiGen.Selection in 'OpenApiGen.Selection.pas',
   OpenApiGen.Settings in 'OpenApiGen.Settings.pas',
+  OpenApiGen.Init in 'OpenApiGen.Init.pas',
   OpenApiGen.Project in 'OpenApiGen.Project.pas';
 
 begin

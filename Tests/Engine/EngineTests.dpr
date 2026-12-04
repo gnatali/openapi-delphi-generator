@@ -32,6 +32,7 @@ uses
   OpenApiGen.EndpointKeys in '..\..\Source\OpenApiGen.EndpointKeys.pas',
   OpenApiGen.Selection in '..\..\Source\OpenApiGen.Selection.pas',
   OpenApiGen.Settings in '..\..\Source\OpenApiGen.Settings.pas',
+  OpenApiGen.Init in '..\..\Source\OpenApiGen.Init.pas',
   OpenApiGen.Project in '..\..\Source\OpenApiGen.Project.pas',
   TestSupport in 'TestSupport.pas',
   OpenApiGen.SettingsEditor in '..\..\Source\OpenApiGen.SettingsEditor.pas',
@@ -41,6 +42,7 @@ uses
   NameTests in 'NameTests.pas',
   BootstrapTests in 'BootstrapTests.pas',
   CompleteTests in 'CompleteTests.pas',
+  InitTests in 'InitTests.pas',
   ShapeTests in 'ShapeTests.pas',
   ClientTests in 'ClientTests.pas',
   SplitTests in 'SplitTests.pas',
@@ -200,6 +202,7 @@ begin
   RunNameTests;
   RunBootstrapTests;
   RunCompleteTests;
+  RunInitTests;
   RunShapeTests;
   RunClientTests;
   RunSplitTests;

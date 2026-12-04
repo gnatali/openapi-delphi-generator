@@ -37,7 +37,7 @@ type
     WasSet: Boolean;
     /// <summary>Option sans valeur (-check).</summary>
     IsFlag: Boolean;
-    /// <summary>Nom long d'une option dont la presence dispense de celle-ci (ex.: -s dispense -i et -o).</summary>
+    /// <summary>Noms longs (separes par des virgules) des options dont la presence dispense de celle-ci (ex.: -s dispense -i et -o).</summary>
     RequiredUnless: string;
     /// <summary>Noms longs des options avec lesquelles celle-ci est incompatible.</summary>
     IncompatibleWith: TArray<string>;
@@ -50,6 +50,7 @@ type
     FErrors: TStringList;
     FHelpRequested: Boolean;
     function Find(const Name: string): TOptionDefinition;
+    function ExemptedBy(Definition: TOptionDefinition): Boolean;
     function MatchOption(const Arg: string; out Definition: TOptionDefinition;
       out HasInlineValue: Boolean; out InlineValue: string): Boolean;
     procedure PrintUsage;
@@ -120,6 +121,16 @@ begin
     if SameText(Definition.LongName, Name) or ((Definition.ShortName <> '') and SameText(Definition.ShortName, Name)) then
       Exit(Definition);
   Result := nil;
+end;
+
+function TCommandLineParser.ExemptedBy(Definition: TOptionDefinition): Boolean;
+var
+  Other: string;
+begin
+  for Other in Definition.RequiredUnless.Split([',']) do
+    if (Other <> '') and Find(Other).WasSet then
+      Exit(True);
+  Result := False;
 end;
 
 // Reconnait une option au format [-|--|/]nom[:|=valeur]
@@ -234,8 +245,7 @@ begin
 
   for Definition in FDefinitions do
   begin
-    if Definition.Required and not Definition.WasSet and
-       not ((Definition.RequiredUnless <> '') and Find(Definition.RequiredUnless).WasSet) then
+    if Definition.Required and not Definition.WasSet and not ExemptedBy(Definition) then
       FErrors.Add(Format('Required option [%s] was not specified', [Definition.LongName]));
     if Definition.WasSet then
       for Other in Definition.IncompatibleWith do
@@ -291,6 +301,7 @@ begin
   Writeln('  OpenApiDelphiGen -s:settings.json          (generate the targets of a settings file)');
   Writeln('  OpenApiDelphiGen -s:settings.json -check   (compare without writing; exit code 0 identical, 1 differences, 2 error)');
   Writeln('  OpenApiDelphiGen -s:settings.json -bootstrap:edited.json [-target:V3] [-apply]   (one-off: names and response fragment from a hand-edited swagger)');
+  Writeln('  OpenApiDelphiGen -i:swagger.json -init:settings.json [-o:src] [-n:MyApi] [-m:mode] [-target:V1]   (create a settings file from a swagger)');
   Writeln('  OpenApiDelphiGen -s:settings.json -complete [-target:V3] [-apply]   (default names of the endpoints still unnamed in the settings, for review)');
 end;
 
@@ -329,6 +340,7 @@ begin
       procedure(Value: string)
       begin
         Options.ClientName := Value;
+        GenOptions.NameGiven := True;
       end);
 
     Parser.Add('url', 'u', 'url', 'Default URL of the OpenApi document', False,
@@ -343,6 +355,7 @@ begin
       procedure(Value: string)
       begin
         Options.ServiceOptions.SolvingMode := ParseEnum(Value);
+        GenOptions.ModeGiven := True;
       end);
 
     Parser.Add('config', 'c', 'config', 'File containing configuration in JSON format', False,
@@ -355,6 +368,11 @@ begin
       procedure(Value: string)
       begin
         GenOptions.SettingsFile := Value;
+      end);
+    Parser.Add('init', '', 'file', 'Create a settings file from the swagger -i: every importable endpoint listed, interface GUIDs generated (-o: output folder, default src; -n, -m, -u and -target optional)', False,
+      procedure(Value: string)
+      begin
+        GenOptions.InitFile := Value;
       end);
     Parser.AddFlag('check', 'With -s: compare the generated files with the files on disk, write nothing',
       procedure(Value: string)
@@ -371,7 +389,7 @@ begin
       begin
         GenOptions.Complete := True;
       end);
-    Parser.Add('target', '', 'name', 'With -bootstrap or -complete: target to process (default: the only target)', False,
+    Parser.Add('target', '', 'name', 'With -bootstrap or -complete: target to process (default: the only target); with -init: name of the new target', False,
       procedure(Value: string)
       begin
         GenOptions.TargetName := Value;
@@ -382,8 +400,9 @@ begin
         GenOptions.Apply := True;
       end);
     Parser.SetRequiredUnless('input', 'settings');
-    Parser.SetRequiredUnless('output', 'settings');
+    Parser.SetRequiredUnless('output', 'settings,init');
     Parser.SetIncompatible('settings', ['input', 'output', 'name', 'url', 'mode', 'config']);
+    Parser.SetIncompatible('init', ['settings', 'check', 'bootstrap', 'complete', 'apply', 'config']);
 
     Result := Parser.Parse(Args);
     GenOptions.HelpRequested := Parser.HelpRequested;
@@ -399,7 +418,7 @@ begin
       Writeln('Options [bootstrap] and [complete] exclude each other');
       Result := False;
     end;
-    if Result and ((GenOptions.BootstrapFile <> '') or GenOptions.Complete or GenOptions.Apply or (GenOptions.TargetName <> '')) then
+    if Result and (GenOptions.InitFile = '') and ((GenOptions.BootstrapFile <> '') or GenOptions.Complete or GenOptions.Apply or (GenOptions.TargetName <> '')) then
       if (GenOptions.SettingsFile = '') or ((GenOptions.BootstrapFile = '') and not GenOptions.Complete) or GenOptions.CheckOnly then
       begin
         Writeln('Invalid command line :');
