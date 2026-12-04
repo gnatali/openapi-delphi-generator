@@ -73,7 +73,7 @@ type
     FFilterLabel: TLabel;
     FFilter: TEdit;
     FTickAll, FUntickAll, FInvert, FCompleteAll: TButton;
-    FGroupBy: TCheckBox;
+    FGroupBy, FOnlyTicked: TCheckBox;
     FListMenu: TPopupMenu;
     FMenuTickTag, FMenuUntickTag, FMenuRename, FMenuComplete: TMenuItem;
     FNameTimer: TTimer;
@@ -435,13 +435,20 @@ begin
   FInvert.OnClick := InvertClick;
   FGroupBy := TCheckBox.Create(Self);
   FGroupBy.Parent := FFilterPanel;
-  FGroupBy.SetBounds(556, 10, 110, 19);
+  FOnlyTicked := TCheckBox.Create(Self);
+  FOnlyTicked.Parent := FFilterPanel;
+  FOnlyTicked.SetBounds(556, 10, 100, 19);
+  FOnlyTicked.Caption := 'Ticked only';
+  FOnlyTicked.Hint := 'Show only the ticked endpoints';
+  FOnlyTicked.ShowHint := True;
+  FOnlyTicked.OnClick := GroupByClick;
+  FGroupBy.SetBounds(662, 10, 110, 19);
   FGroupBy.Caption := 'Group by tag';
   FGroupBy.Checked := True;
   FGroupBy.OnClick := GroupByClick;
   FCompleteAll := TButton.Create(Self);
   FCompleteAll.Parent := FFilterPanel;
-  FCompleteAll.SetBounds(672, 7, 170, 25);
+  FCompleteAll.SetBounds(780, 7, 170, 25);
   FCompleteAll.Caption := 'Write the default names';
   FCompleteAll.Hint := 'Write into the settings the Delphi names (service, method, parameters) that are only implicit today, so that they are visible and frozen';
   FCompleteAll.ShowHint := True;
@@ -1563,7 +1570,7 @@ begin
     ShowMessageText('The settings are valid.')
   else
   begin
-    ShowMessageList([MessageText(Msg)], [Msg]);
+    ShowMessageList([FSession.MessageLine(Msg)], [Msg]);
     MarkLocation(Msg);
   end;
 end;
@@ -1623,6 +1630,7 @@ var
   Owner, Flags, I: Integer;
   Tags: TArray<string>;
   Group: TListGroup;
+  Explicit: Boolean;
 begin
   Previous := SelectedKey;
   FUpdating := True;
@@ -1656,7 +1664,10 @@ begin
       Filter := LowerCase(Trim(FFilter.Text));
       for Row in FSession.Rows(CurrentTarget) do
       begin
-        if (Filter <> '') and (Pos(Filter, LowerCase(Row.Key + ' ' + Row.OperationId + ' ' + Row.Summary)) = 0) then
+        if FOnlyTicked.Checked and not FSession.IsChecked(CurrentTarget, Row.Key) then
+          Continue;
+        if (Filter <> '') and (Pos(Filter, LowerCase(Row.Key + ' ' + Row.OperationId + ' ' + Row.Summary + ' ' +
+          FSession.DelphiName(CurrentTarget, Row.Key, Explicit))) = 0) then
           Continue;
         Item := FList.Items.Add;
         Item.Caption := Row.Key;
@@ -2088,7 +2099,7 @@ begin
   begin
     Text := '';
     for Msg in FSession.SwaggerMessages do
-      Text := Text + MessageText(Msg) + sLineBreak;
+      Text := Text + FSession.MessageLine(Msg) + sLineBreak;
     ShowMessageText(Text);
   end;
 end;
@@ -2234,7 +2245,7 @@ begin
   begin
     Text := '';
     for Msg in Outcome.Messages do
-      Text := Text + MessageText(Msg) + sLineBreak;
+      Text := Text + FSession.MessageLine(Msg) + sLineBreak;
     ShowMessageText(Text);
     Exit;
   end;
@@ -2379,7 +2390,7 @@ begin
     ShowFiles(Outcome);
     for Msg in Outcome.Messages do
     begin
-      Lines.Add(MessageText(Msg));
+      Lines.Add(FSession.MessageLine(Msg));
       Refs.Add(Msg);
     end;
     Lines.Add(Format('exit code %d', [Outcome.ExitCode]));

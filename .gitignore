@@ -110,3 +110,6 @@ Tests/OpenApiDelphiGenTests.res
 # Sorties de compilation Delphi
 Source/Win32/
 Tests/Win32/
+
+*.jdbg
+*.skincfg

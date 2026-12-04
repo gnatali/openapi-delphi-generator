@@ -10,7 +10,7 @@ unit OpenApiGui.Session;
 interface
 
 uses
-  System.SysUtils, System.Generics.Collections,
+  System.SysUtils, System.Generics.Collections, System.RegularExpressions,
   OpenApiGen.Logging,
   OpenApiGen.Selection,
   OpenApiGen.SettingsEditor,
@@ -58,6 +58,7 @@ type
     FNamesTarget: Integer;
     FNamesTagMode: Boolean;
     FNamesValid: Boolean;
+    function ReadableMatch(const M: TMatch): string;
     procedure InvalidateNames;
     function BaseDir: string;
     function SwaggerPath: string;
@@ -139,6 +140,12 @@ type
     /// <summary>Retrouve la cible, le champ et l'endpoint d'un message (chemin JSON, cible et cle d'endpoint) ;
     /// faux si rien ne peut etre designe.</summary>
     function Locate(const Msg: TLogMessage; out Loc: TGuiLocation): Boolean;
+    /// <summary>Le texte avec les chemins « targets[N].endpoints[M] » remplaces par le nom de la cible et la cle de
+    /// l'endpoint (« V3 > PUT /x > response.schema »).</summary>
+    function ReadableText(const Text: string): string;
+    /// <summary>Une ligne de message lisible : niveau, code, texte (chemins lisibles), et seulement ce que le texte
+    /// ne dit pas deja (cible, endpoint, chemin).</summary>
+    function MessageLine(const Msg: TLogMessage): string;
 
     /// <summary>Genere (pmGenerate) ou verifie (pmCheck) les cibles du fichier ENREGISTRE.</summary>
     function Run(Mode: TProjectMode): TProjectResult;
@@ -825,6 +832,55 @@ begin
     if Name <> '' then
       Exit(True);
   end;
+end;
+
+function TGuiSession.ReadableMatch(const M: TMatch): string;
+var
+  T, E: Integer;
+  Choice: TEndpointChoice;
+begin
+  Result := M.Value;
+  T := StrToIntDef(M.Groups[1].Value, -1);
+  if (T < 0) or (T >= TargetCount) then
+    Exit;
+  Result := TargetName(T);
+  if M.Groups[3].Value <> '' then
+  begin
+    E := StrToIntDef(M.Groups[3].Value, -1);
+    Choice := FEditor.GetEndpoints(T);
+    if (not Choice.All) and (E >= 0) and (E < Length(Choice.Keys)) then
+      Result := Result + ' > ' + Choice.Keys[E]
+    else
+      Exit(M.Value);
+  end;
+  if M.Groups[4].Value <> '' then
+    Result := Result + ' > ';
+end;
+
+function TGuiSession.ReadableText(const Text: string): string;
+begin
+  Result := TRegEx.Replace(Text, 'targets\[(\d+)\](\.endpoints\[(\d+)\])?(\.)?', ReadableMatch);
+end;
+
+function TGuiSession.MessageLine(const Msg: TLogMessage): string;
+var
+  Where, Part: string;
+begin
+  case Msg.Level of
+    llError: Result := 'error';
+    llWarning: Result := 'warning';
+  else
+    Result := 'info';
+  end;
+  if Msg.Code <> '' then
+    Result := Result + ' ' + Msg.Code;
+  Result := Result + ': ' + ReadableText(Msg.Text);
+  Where := '';
+  for Part in [Msg.Target, Msg.EndpointKey, ReadableText(Msg.JsonPath)] do
+    if (Part <> '') and (Pos(Part, Result) = 0) then
+      Where := Join(Where, Part);
+  if Where <> '' then
+    Result := Result + ' [' + Where + ']';
 end;
 
 function TGuiSession.Locate(const Msg: TLogMessage; out Loc: TGuiLocation): Boolean;

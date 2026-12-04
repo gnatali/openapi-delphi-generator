@@ -257,8 +257,36 @@ begin
   end;
 end;
 
+procedure TestReadable;
+var
+  Dir: string;
+  Session: TGuiSession;
+  M: TLogMessage;
+begin
+  Session := NewSession(Target('A', 'out', '[{''key'':''GET /orders/{order_id}''},{''key'':''POST /pets''}]'), Dir);
+  try
+    Check(Session.ReadableText('"targets[0].endpoints[1].response.schema" is bad') = '"A > POST /pets > response.schema" is bad',
+      'lisible : cible, endpoint et champ');
+    Check(Session.ReadableText('targets[0].units.client') = 'A > units.client', 'lisible : cible seule');
+    Check(Session.ReadableText('targets[9].endpoints[1].x') = 'targets[9].endpoints[1].x', 'lisible : cible inconnue inchangee');
+    Check(Session.ReadableText('targets[0].endpoints[9].x') = 'targets[0].endpoints[9].x', 'lisible : endpoint inconnu inchange');
+    M := Msg('', '', 'targets[0].endpoints[1].response.schema');
+    M.Level := llError;
+    M.Code := 'E-PARAM-ILLISIBLE';
+    M.Text := '"targets[0].endpoints[1].response.schema": needs a name';
+    Check(Session.MessageLine(M) = 'error E-PARAM-ILLISIBLE: "A > POST /pets > response.schema": needs a name',
+      'lisible : le chemin deja dans le texte n''est pas repete');
+    M.Text := 'needs a name';
+    Check(Session.MessageLine(M).EndsWith('[A > POST /pets > response.schema]'), 'lisible : le chemin est ajoute sinon');
+  finally
+    Session.Free;
+    TDirectory.Delete(Dir, True);
+  end;
+end;
+
 procedure RunListTests;
 begin
+  TestReadable;
   TestLocate;
   TestSuggestions;
   TestSwaggerFacts;
