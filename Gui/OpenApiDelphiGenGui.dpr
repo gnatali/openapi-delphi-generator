@@ -41,6 +41,8 @@ uses
   OpenApiGui.Session in 'OpenApiGui.Session.pas',
   OpenApiGui.MainForm in 'OpenApiGui.MainForm.pas';
 
+{$R *.res}
+
 {$IFDEF DEBUG}
 // Verification visuelle sans clavier : OpenApiDelphiGenGui [parametrage] /shot:<png> [/page:N] [/row:N] [/do:check|msg<N>] [/newshot:<swagger>]
 function SwitchValue(const Name: string): string;
