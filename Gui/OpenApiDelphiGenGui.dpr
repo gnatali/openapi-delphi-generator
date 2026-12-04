@@ -34,9 +34,24 @@ uses
   OpenApiGen.SettingsEditor in '..\Source\OpenApiGen.SettingsEditor.pas',
   OpenApiGen.Init in '..\Source\OpenApiGen.Init.pas',
   OpenApiGen.Project in '..\Source\OpenApiGen.Project.pas',
+  OpenApiGui.Prefs in 'OpenApiGui.Prefs.pas',
+  OpenApiGui.NewForm in 'OpenApiGui.NewForm.pas',
   OpenApiGui.Sections in 'OpenApiGui.Sections.pas',
   OpenApiGui.Session in 'OpenApiGui.Session.pas',
   OpenApiGui.MainForm in 'OpenApiGui.MainForm.pas';
+
+{$IFDEF DEBUG}
+// Verification visuelle sans clavier : OpenApiDelphiGenGui [parametrage] /shot:<png> [/page:N] [/row:N] [/newshot:<swagger>]
+function SwitchValue(const Name: string): string;
+var
+  I: Integer;
+begin
+  Result := '';
+  for I := 1 to ParamCount do
+    if SameText(Copy(ParamStr(I), 1, Length(Name) + 2), '/' + Name + ':') then
+      Exit(Copy(ParamStr(I), Length(Name) + 3, MaxInt));
+end;
+{$ENDIF}
 
 begin
 {$IFDEF DEBUG}
@@ -48,5 +63,17 @@ begin
   Application.CreateForm(TMainForm, MainForm);
   if (ParamCount >= 1) and FileExists(ParamStr(1)) then
     MainForm.OpenFile(ParamStr(1));
+{$IFDEF DEBUG}
+  if SwitchValue('newshot') <> '' then
+  begin
+    MainForm.DebugShotNew(SwitchValue('newshot'), SwitchValue('shot'));
+    Exit;
+  end;
+  if SwitchValue('shot') <> '' then
+  begin
+    MainForm.DebugShot(SwitchValue('shot'), StrToIntDef(SwitchValue('page'), -1), StrToIntDef(SwitchValue('row'), -1));
+    Exit;
+  end;
+{$ENDIF}
   Application.Run;
 end.

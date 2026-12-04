@@ -13,8 +13,9 @@ unit OpenApiGui.MainForm;
 interface
 
 uses
+  Winapi.Windows, Winapi.Messages,
   System.SysUtils, System.Classes, System.UITypes,
-  Vcl.Graphics, Vcl.Forms, Vcl.Controls, Vcl.StdCtrls, Vcl.ExtCtrls, Vcl.ComCtrls, Vcl.Dialogs,
+  Vcl.Graphics, Vcl.Forms, Vcl.Controls, Vcl.StdCtrls, Vcl.ExtCtrls, Vcl.ComCtrls, Vcl.Dialogs, Vcl.Menus,
   OpenApiGen.Project,
   OpenApiGen.SettingsEditor,
   OpenApiGui.Sections,
@@ -41,7 +42,9 @@ type
     FDetailSplitter: TSplitter;
     FEndpointHint: TLabel;
     FPanelTop: TPanel;
-    FOpen, FSave, FCheck, FGenerate: TButton;
+    FNew, FOpen, FSave, FCheck, FGenerate: TButton;
+    FMenu: TMainMenu;
+    FRecentMenu: TMenuItem;
     FTargetLabel: TLabel;
     FTargets: TComboBox;
     FMessages: TMemo;
@@ -72,6 +75,15 @@ type
     procedure RefreshDynamics(const Select: string);
     procedure RefreshFields;
     procedure RefreshTargetNames;
+    procedure BuildMenu;
+    procedure UpdateRecentMenu;
+    procedure RememberRecent(const FileName: string);
+    procedure NewClick(Sender: TObject);
+    procedure RecentClick(Sender: TObject);
+    procedure ExitClick(Sender: TObject);
+    procedure NewFromSwagger(const Swagger: string);
+    procedure OpenAny(const FileName: string);
+    procedure WMDropFiles(var Msg: TWMDropFiles); message WM_DROPFILES;
     procedure OpenClick(Sender: TObject);
     procedure SaveClick(Sender: TObject);
     procedure CheckClick(Sender: TObject);
@@ -93,10 +105,18 @@ type
     procedure ShowMessageText(const Text: string);
     procedure ShowValidation;
     procedure RunProject(Mode: TProjectMode);
+  protected
+    procedure CreateWnd; override;
+    procedure DestroyWnd; override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
     procedure OpenFile(const FileName: string);
+{$IFDEF DEBUG}
+    /// <summary>Verification visuelle (Debug seulement) : image PNG de la fiche, page et ligne choisies.</summary>
+    procedure DebugShot(const FileName: string; Page, Row: Integer);
+    procedure DebugShotNew(const Swagger, FileName: string);
+{$ENDIF}
   end;
 
 var
@@ -105,7 +125,14 @@ var
 implementation
 
 uses
-  OpenApiGen.Logging;
+  Winapi.ShellAPI, System.IOUtils,
+{$IFDEF DEBUG}
+  Vcl.Imaging.pngimage,
+{$ENDIF}
+  OpenApiGen.Logging,
+  OpenApiGen.Init,
+  OpenApiGui.NewForm,
+  OpenApiGui.Prefs;
 
 const
   AppTitle = 'OpenApiDelphiGenGui';
@@ -122,6 +149,7 @@ begin
   Height := 860;
   OnCloseQuery := FormCloseQuery;
   BuildControls;
+  BuildMenu;
   RefreshAll;
 end;
 
@@ -147,8 +175,8 @@ var
   I: Integer;
 begin
   FOpenDialog := TOpenDialog.Create(Self);
-  FOpenDialog.Filter := 'Settings (*.json)|*.json|All files (*.*)|*.*';
-  FOpenDialog.Title := 'Open a settings file';
+  FOpenDialog.Filter := 'Settings or swagger (*.json)|*.json|All files (*.*)|*.*';
+  FOpenDialog.Title := 'Open a settings file (or a swagger to create one)';
 
   FPanelTop := TPanel.Create(Self);
   FPanelTop.Parent := Self;
@@ -157,17 +185,18 @@ begin
   FPanelTop.BevelOuter := bvNone;
   FPanelTop.ParentBackground := False;
 
-  FOpen := AddButton('Open...', 8, OpenClick);
-  FSave := AddButton('Save', 104, SaveClick);
-  FCheck := AddButton('Verify', 218, CheckClick);
-  FGenerate := AddButton('Generate', 314, GenerateClick);
+  FNew := AddButton('New...', 8, NewClick);
+  FOpen := AddButton('Open...', 104, OpenClick);
+  FSave := AddButton('Save', 200, SaveClick);
+  FCheck := AddButton('Verify', 314, CheckClick);
+  FGenerate := AddButton('Generate', 410, GenerateClick);
   FTargetLabel := TLabel.Create(Self);
   FTargetLabel.Parent := FPanelTop;
-  FTargetLabel.SetBounds(440, 13, 40, 15);
+  FTargetLabel.SetBounds(530, 13, 40, 15);
   FTargetLabel.Caption := 'Target:';
   FTargets := TComboBox.Create(Self);
   FTargets.Parent := FPanelTop;
-  FTargets.SetBounds(486, 9, 240, 23);
+  FTargets.SetBounds(576, 9, 240, 23);
   FTargets.Style := csDropDownList;
   FTargets.OnChange := TargetChange;
 
@@ -731,7 +760,7 @@ begin
 
   if (not FSession.Loaded) or (CurrentTarget < 0) then
   begin
-    FSummary.Caption := 'Open a settings file to start.';
+    FSummary.Caption := 'Click New to start from a swagger, or Open a settings file (a file can also be dropped on the window).';
     FSummary.Font.Color := clWindowText;
     Exit;
   end;
@@ -838,6 +867,7 @@ begin
     end;
   end;
   FTargets.ItemIndex := -1;
+  RememberRecent(FSession.FileName);
   RefreshAll;
   if FSession.SwaggerLoaded then
     ShowValidation
@@ -850,10 +880,197 @@ begin
   end;
 end;
 
+procedure TMainForm.CreateWnd;
+begin
+  inherited;
+  DragAcceptFiles(Handle, True);
+end;
+
+procedure TMainForm.DestroyWnd;
+begin
+  DragAcceptFiles(Handle, False);
+  inherited;
+end;
+
+procedure TMainForm.WMDropFiles(var Msg: TWMDropFiles);
+var
+  Name: array[0..MAX_PATH] of Char;
+begin
+  try
+    if DragQueryFile(Msg.Drop, 0, Name, MAX_PATH) > 0 then
+      if Confirmed then
+        OpenAny(Name);
+  finally
+    DragFinish(Msg.Drop);
+  end;
+  Msg.Result := 0;
+end;
+
+procedure TMainForm.BuildMenu;
+var
+  FileMenu, Item: TMenuItem;
+
+  function AddItem(Parent: TMenuItem; const Caption: string; Shortcut: TShortCut; Handler: TNotifyEvent): TMenuItem;
+  begin
+    Result := TMenuItem.Create(Self);
+    Result.Caption := Caption;
+    Result.ShortCut := Shortcut;
+    Result.OnClick := Handler;
+    Parent.Add(Result);
+  end;
+
+begin
+  FMenu := TMainMenu.Create(Self);
+  FileMenu := TMenuItem.Create(Self);
+  FileMenu.Caption := '&File';
+  FMenu.Items.Add(FileMenu);
+  AddItem(FileMenu, '&New from a swagger...', ShortCut(Ord('N'), [ssCtrl]), NewClick);
+  AddItem(FileMenu, '&Open...', ShortCut(Ord('O'), [ssCtrl]), OpenClick);
+  FRecentMenu := TMenuItem.Create(Self);
+  FRecentMenu.Caption := '&Recent files';
+  FileMenu.Add(FRecentMenu);
+  AddItem(FileMenu, '&Save', ShortCut(Ord('S'), [ssCtrl]), SaveClick);
+  Item := TMenuItem.Create(Self);
+  Item.Caption := '-';
+  FileMenu.Add(Item);
+  AddItem(FileMenu, 'E&xit', ShortCut(VK_F4, [ssAlt]), ExitClick);
+  FileMenu := TMenuItem.Create(Self);
+  FileMenu.Caption := '&Generate';
+  FMenu.Items.Add(FileMenu);
+  AddItem(FileMenu, '&Verify (nothing is written)', ShortCut(VK_F6, []), CheckClick);
+  AddItem(FileMenu, '&Generate the files', ShortCut(VK_F5, []), GenerateClick);
+  Menu := FMenu;
+  UpdateRecentMenu;
+end;
+
+procedure TMainForm.UpdateRecentMenu;
+var
+  Files: TArray<string>;
+  Name: string;
+  Item: TMenuItem;
+begin
+  FRecentMenu.Clear;
+  Files := TGuiPrefs.RecentFiles;
+  for Name in Files do
+  begin
+    Item := TMenuItem.Create(Self);
+    Item.Caption := Name.Replace('&', '&&');
+    Item.Hint := Name;
+    Item.OnClick := RecentClick;
+    FRecentMenu.Add(Item);
+  end;
+  FRecentMenu.Enabled := Length(Files) > 0;
+end;
+
+procedure TMainForm.RememberRecent(const FileName: string);
+begin
+  TGuiPrefs.SetRecentFiles(PushRecent(TGuiPrefs.RecentFiles, FileName));
+  UpdateRecentMenu;
+end;
+
+procedure TMainForm.RecentClick(Sender: TObject);
+var
+  Name: string;
+begin
+  Name := TMenuItem(Sender).Hint;
+  if not Confirmed then
+    Exit;
+  if not TFile.Exists(Name) then
+  begin
+    TGuiPrefs.SetRecentFiles(RemoveRecent(TGuiPrefs.RecentFiles, Name));
+    UpdateRecentMenu;
+    ShowMessageText(Format('error E-PARAM-ILLISIBLE: "%s" no longer exists', [Name]));
+    Exit;
+  end;
+  LoadFile(Name);
+end;
+
+procedure TMainForm.ExitClick(Sender: TObject);
+begin
+  Close;
+end;
+
+procedure TMainForm.NewClick(Sender: TObject);
+begin
+  if Confirmed then
+    NewFromSwagger('');
+end;
+
+// Assistant « Nouveau » : cree le parametrage puis l'ouvre
+procedure TMainForm.NewFromSwagger(const Swagger: string);
+var
+  Request: TInitRequest;
+  Outcome: TInitResult;
+  Text: string;
+  Msg: TLogMessage;
+begin
+  if not TNewProjectForm.Execute(Self, FSession, Swagger, Request) then
+    Exit;
+  Screen.Cursor := crHourGlass;
+  try
+    Outcome := FSession.CreateNew(Request);
+  finally
+    Screen.Cursor := crDefault;
+  end;
+  if Outcome.ExitCode <> 0 then
+  begin
+    Text := '';
+    for Msg in Outcome.Messages do
+      Text := Text + MessageText(Msg) + sLineBreak;
+    ShowMessageText(Text);
+    Exit;
+  end;
+  FTargets.ItemIndex := -1;
+  RememberRecent(FSession.FileName);
+  RefreshAll;
+  ShowMessageText(Outcome.Report + 'Tick or untick endpoints, then Generate (F5).');
+end;
+
+// Un swagger passe a Open ou depose sur la fenetre ouvre l'assistant ; un parametrage s'ouvre
+procedure TMainForm.OpenAny(const FileName: string);
+begin
+  if IsOpenApiDocument(FileName) then
+    NewFromSwagger(FileName)
+  else
+    LoadFile(FileName);
+end;
+
 procedure TMainForm.OpenFile(const FileName: string);
 begin
-  LoadFile(FileName);
+  OpenAny(FileName);
 end;
+
+{$IFDEF DEBUG}
+procedure TMainForm.DebugShotNew(const Swagger, FileName: string);
+begin
+  TNewProjectForm.DebugShot(Self, FSession, Swagger, FileName);
+end;
+
+procedure TMainForm.DebugShot(const FileName: string; Page, Row: Integer);
+var
+  Bitmap: TBitmap;
+  Png: TPngImage;
+begin
+  Show;
+  if (Page >= 0) and (Page < FPages.PageCount) then
+    FPages.ActivePageIndex := Page;
+  if (Row >= 0) and (Row < FList.Items.Count) then
+  begin
+    FList.Items[Row].Selected := True;
+    FList.Items[Row].Focused := True;
+  end;
+  Application.ProcessMessages;
+  Bitmap := GetFormImage;
+  Png := TPngImage.Create;
+  try
+    Png.Assign(Bitmap);
+    Png.SaveToFile(FileName);
+  finally
+    Png.Free;
+    Bitmap.Free;
+  end;
+end;
+{$ENDIF}
 
 function TMainForm.Confirmed: Boolean;
 begin
@@ -890,7 +1107,7 @@ begin
   if not Confirmed then
     Exit;
   if FOpenDialog.Execute then
-    LoadFile(FOpenDialog.FileName);
+    OpenAny(FOpenDialog.FileName);
 end;
 
 procedure TMainForm.SaveClick(Sender: TObject);

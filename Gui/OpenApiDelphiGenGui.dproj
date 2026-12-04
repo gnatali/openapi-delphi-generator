@@ -80,6 +80,8 @@
         <DCCReference Include="..\Source\OpenApiGen.SettingsEditor.pas"/>
         <DCCReference Include="..\Source\OpenApiGen.Init.pas"/>
         <DCCReference Include="..\Source\OpenApiGen.Project.pas"/>
+        <DCCReference Include="OpenApiGui.Prefs.pas"/>
+        <DCCReference Include="OpenApiGui.NewForm.pas"/>
         <DCCReference Include="OpenApiGui.Sections.pas"/>
         <DCCReference Include="OpenApiGui.Session.pas"/>
         <DCCReference Include="OpenApiGui.MainForm.pas"/>

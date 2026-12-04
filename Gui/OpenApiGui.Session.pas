@@ -15,6 +15,7 @@ uses
   OpenApiGen.Selection,
   OpenApiGen.SettingsEditor,
   OpenApiGen.Project,
+  OpenApiGen.Init,
   OpenApiGui.Sections;
 
 type
@@ -48,6 +49,10 @@ type
     /// (illisible, version plus recente...) ; l'etat precedent est alors conserve. Un swagger illisible
     /// n'est pas une erreur ici : SwaggerLoaded est False et SwaggerMessages l'explique.</summary>
     procedure Open(const FileName: string);
+    /// <summary>Apercu de l'assistant « Nouveau » : ce que -init creerait (aucun fichier n'est ecrit).</summary>
+    function PrepareNew(const Request: TInitRequest): TInitBuild;
+    /// <summary>Cree le parametrage depuis le swagger (RunInit) puis l'ouvre. Si la creation echoue, l'etat precedent est conserve.</summary>
+    function CreateNew(const Request: TInitRequest): TInitResult;
     /// <summary>Relit le swagger (apres une modification du fichier ou du chemin).</summary>
     procedure ReloadSwagger;
     /// <summary>Remplace le texte du parametrage (onglet JSON). Leve EGeneratorError si le texte est
@@ -237,6 +242,18 @@ begin
   FFileName := TPath.GetFullPath(FileName);
   FSavedText := FEditor.Text;
   ReloadSwagger;
+end;
+
+function TGuiSession.PrepareNew(const Request: TInitRequest): TInitBuild;
+begin
+  Result := BuildInitialSettings(Request);
+end;
+
+function TGuiSession.CreateNew(const Request: TInitRequest): TInitResult;
+begin
+  Result := RunInit(Request);
+  if Result.ExitCode = 0 then
+    Open(Request.SettingsFile);
 end;
 
 procedure TGuiSession.ApplyText(const NewText: string);

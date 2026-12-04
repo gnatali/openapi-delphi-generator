@@ -47,9 +47,11 @@ uses
   ClientTests in 'ClientTests.pas',
   SplitTests in 'SplitTests.pas',
   TestProjectTests in 'TestProjectTests.pas',
+  OpenApiGui.Prefs in '..\..\Gui\OpenApiGui.Prefs.pas',
   OpenApiGui.Sections in '..\..\Gui\OpenApiGui.Sections.pas',
   OpenApiGui.Session in '..\..\Gui\OpenApiGui.Session.pas',
   SessionTests in 'SessionTests.pas',
+  WizardTests in 'WizardTests.pas',
   SectionTests in 'SectionTests.pas',
   OutputTests in 'OutputTests.pas';
 
@@ -208,6 +210,7 @@ begin
   RunSplitTests;
     RunTestProjectTests;
     RunSessionTests;
+    RunWizardTests;
     RunSectionTests;
     RunOutputTests;
   except
