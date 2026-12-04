@@ -95,6 +95,27 @@ begin
   ExitCode := Response.ExitCode;
 end;
 
+// Completer (D29, M11) : meme sortie que l'amorcage, rapport sur la sortie standard, codes 0/2
+procedure RunCompleteCommand(const GenOptions: TGeneratorOptions);
+var
+  Logger: TConsoleLogger;
+  LoggerRef: ILogger;
+  Request: TCompleteRequest;
+  Response: TCompleteResult;
+begin
+  Logger := TConsoleLogger.Create;
+  LoggerRef := Logger;
+  Logger.StructuredOutput := True;
+  Request := Default(TCompleteRequest);
+  Request.SettingsFile := GenOptions.SettingsFile;
+  Request.TargetName := GenOptions.TargetName;
+  Request.Apply := GenOptions.Apply;
+  Request.Logger := LoggerRef;
+  Response := RunComplete(Request);
+  Write(Response.Report);
+  ExitCode := Response.ExitCode;
+end;
+
 // Vrai si la ligne de commande contient l'option -s / --settings (avant l'analyse complete)
 function HasSettingsArgument: Boolean;
 var
@@ -139,6 +160,9 @@ begin
         // Mode parametrage : 2 pour une ligne de commande invalide (E-ARGS)
         if Parsed and (GenOptions.BootstrapFile <> '') then
           RunBootstrapCommand(GenOptions)
+        else
+        if Parsed and GenOptions.Complete then
+          RunCompleteCommand(GenOptions)
         else
         if Parsed then
           RunSettings(GenOptions.SettingsFile, GenOptions.CheckOnly)

@@ -25,6 +25,7 @@ type
     FObjectSources: TDictionary<string, string>;
     FStrict: Boolean;
     FCurrentNames: TEndpointNames;
+    FRecording: TRecordedEndpoint;
     FKeyPath: string;
     function SchemaFingerprint(Schema: TObjectSchema): string;
     function UnwrapNullable(const AType: IMetaType): IMetaType;
@@ -787,9 +788,18 @@ begin
 end;
 
 procedure TOpenApiCustomAnalyzer.BeginEndpoint(const HttpMethod, Path: string);
+var
+  Key: string;
 begin
-  if not FOptions.ServiceOptions.EndpointNames.TryGetValue(EndpointKey(HttpMethod, Path), FCurrentNames) then
+  Key := EndpointKey(HttpMethod, Path);
+  if not FOptions.ServiceOptions.EndpointNames.TryGetValue(Key, FCurrentNames) then
     FCurrentNames := nil;
+  FRecording := nil;
+  if FOptions.ServiceOptions.RecordNames then
+  begin
+    FRecording := TRecordedEndpoint.Create;
+    FOptions.ServiceOptions.Recorded.AddOrSetValue(Key, FRecording);
+  end;
 end;
 
 procedure TOpenApiCustomAnalyzer.ApplyUrlSplit(Method: TMetaMethod; const HttpMethod, Path: string);
@@ -857,18 +867,29 @@ end;
 
 procedure TOpenApiCustomAnalyzer.ApplyEndpointNames(var ServiceName, MethodName: string);
 begin
-  if FCurrentNames = nil then
-    Exit;
-  if FCurrentNames.Service <> '' then
-    ServiceName := FCurrentNames.Service;
-  if FCurrentNames.Method <> '' then
-    MethodName := FCurrentNames.Method;
+  if FCurrentNames <> nil then
+  begin
+    if FCurrentNames.Service <> '' then
+      ServiceName := FCurrentNames.Service;
+    if FCurrentNames.Method <> '' then
+      MethodName := FCurrentNames.Method;
+  end;
+  if FRecording <> nil then
+  begin
+    FRecording.Service := ServiceName;
+    FRecording.Method := MethodName;
+  end;
 end;
 
 function TOpenApiCustomAnalyzer.ParamCodeName(const RestName: string): string;
 begin
   if (FCurrentNames = nil) or not FCurrentNames.TryParam(RestName, Result) then
     Result := ProcessNaming(RestName, Options.ServiceOptions.ParamNaming);
+  if (FRecording <> nil) and not FRecording.ParamRest.Contains(RestName) then
+  begin
+    FRecording.ParamRest.Add(RestName);
+    FRecording.ParamCode.Add(Result);
+  end;
 end;
 
 function TOpenApiCustomAnalyzer.ToId(const S: string): string;

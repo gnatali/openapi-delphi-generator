@@ -185,6 +185,37 @@ Example of configuration file (property names are not case sensitive, unknown pr
 }
 ```
 
+### Settings mode
+
+For a project that is regenerated over time, a settings file (JSON) replaces `-i -o -n -u -m -c`. It names the OpenAPI document and lists **targets**; each target selects its endpoints one by one and describes its output, so several generated clients can come from a single document.
+
+```json
+{
+    "version": 1,
+    "swagger": "petstore.json",
+    "options": { "ClientName": "PetStore" },
+    "targets": [
+        {
+            "name": "Pets",
+            "outputDir": "src",
+            "endpoints": [
+                { "key": "GET /pet/{petId}", "method": "GetPet", "params": { "petId": "Id" } },
+                { "key": "POST /pet" }
+            ]
+        }
+    ]
+}
+```
+
+| Command | Description |
+| --- | --- |
+| `-s:<settings.json>` | Generate every target (only the schemas reachable from the selected endpoints are generated). |
+| `-s:<settings.json> -check` | Compare the generated files with the files on disk without writing anything. Exit code `0` identical, `1` differences, `2` error. |
+| `-s:<settings.json> -complete [-target:<name>] [-apply]` | Print the default Delphi names (service, method, parameters) of the target endpoints that have no explicit name in the file. With `-apply`, write them into the settings, adding the missing keys only and never changing an existing value, so that the names are visible, reviewable and frozen. Running it twice changes nothing. The target must list its endpoints (`"all"` is refused). |
+| `-s:<settings.json> -bootstrap:<edited.json> [-target:<name>] [-apply]` | One-off help when migrating from a hand-edited document: propose the names, response fragment and schema replacements that make the generated code match it. |
+
+A target also accepts, among other keys: `names` (naming tables), `responseFragments`, `schemaReplacements`, `keyTypes`, `externalTypes`, `clientConfig`, `checkError`, `maxUrlLength` and `testProject` (a small generated VCL program that calls the generated endpoints). Unknown keys are rejected. The VCL tool `Gui\OpenApiDelphiGenGui.dproj` edits the same file (endpoint check boxes and one form per section).
+
 ### Notes
 
 * Operations that cannot be imported (for example a request body that is not JSON, such as `multipart/form-data`) are skipped and a `Warning:` line is displayed for each of them.

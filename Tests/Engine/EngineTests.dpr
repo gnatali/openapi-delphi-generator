@@ -40,6 +40,7 @@ uses
   ResponseTests in 'ResponseTests.pas',
   NameTests in 'NameTests.pas',
   BootstrapTests in 'BootstrapTests.pas',
+  CompleteTests in 'CompleteTests.pas',
   ShapeTests in 'ShapeTests.pas',
   ClientTests in 'ClientTests.pas',
   SplitTests in 'SplitTests.pas',
@@ -198,6 +199,7 @@ begin
   RunResponseTests;
   RunNameTests;
   RunBootstrapTests;
+  RunCompleteTests;
   RunShapeTests;
   RunClientTests;
   RunSplitTests;

@@ -291,6 +291,7 @@ begin
   Writeln('  OpenApiDelphiGen -s:settings.json          (generate the targets of a settings file)');
   Writeln('  OpenApiDelphiGen -s:settings.json -check   (compare without writing; exit code 0 identical, 1 differences, 2 error)');
   Writeln('  OpenApiDelphiGen -s:settings.json -bootstrap:edited.json [-target:V3] [-apply]   (one-off: names and response fragment from a hand-edited swagger)');
+  Writeln('  OpenApiDelphiGen -s:settings.json -complete [-target:V3] [-apply]   (default names of the endpoints still unnamed in the settings, for review)');
 end;
 
 { Enregistrement des options du generateur }
@@ -365,12 +366,17 @@ begin
       begin
         GenOptions.BootstrapFile := Value;
       end);
-    Parser.Add('target', '', 'name', 'With -bootstrap: target to bootstrap (default: the only target)', False,
+    Parser.AddFlag('complete', 'With -s: propose the default names (service, method, parameters) missing from the target endpoints (report only without -apply)',
+      procedure(Value: string)
+      begin
+        GenOptions.Complete := True;
+      end);
+    Parser.Add('target', '', 'name', 'With -bootstrap or -complete: target to process (default: the only target)', False,
       procedure(Value: string)
       begin
         GenOptions.TargetName := Value;
       end);
-    Parser.AddFlag('apply', 'With -bootstrap: write the missing keys into the settings file and the fragment',
+    Parser.AddFlag('apply', 'With -bootstrap or -complete: write the missing keys into the settings file (and the fragment)',
       procedure(Value: string)
       begin
         GenOptions.Apply := True;
@@ -387,11 +393,17 @@ begin
       Writeln('Option [check] requires option [settings]');
       Result := False;
     end;
-    if Result and ((GenOptions.BootstrapFile <> '') or GenOptions.Apply or (GenOptions.TargetName <> '')) then
-      if (GenOptions.SettingsFile = '') or (GenOptions.BootstrapFile = '') or GenOptions.CheckOnly then
+    if Result and GenOptions.Complete and (GenOptions.BootstrapFile <> '') then
+    begin
+      Writeln('Invalid command line :');
+      Writeln('Options [bootstrap] and [complete] exclude each other');
+      Result := False;
+    end;
+    if Result and ((GenOptions.BootstrapFile <> '') or GenOptions.Complete or GenOptions.Apply or (GenOptions.TargetName <> '')) then
+      if (GenOptions.SettingsFile = '') or ((GenOptions.BootstrapFile = '') and not GenOptions.Complete) or GenOptions.CheckOnly then
       begin
         Writeln('Invalid command line :');
-        Writeln('Options [bootstrap], [target] and [apply] go together, need option [settings] and exclude [check]');
+        Writeln('Options [bootstrap] or [complete], [target] and [apply] go together, need option [settings] and exclude [check]');
         Result := False;
       end;
   finally

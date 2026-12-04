@@ -89,9 +89,23 @@ type
     property Params: TStringMapping read FParams;
   end;
 
+  /// <summary>Noms Delphi finals d'un endpoint tels que la generation les a calcules (commande « completer », M11) :
+  /// service, methode et parametres (nom REST -> nom Delphi) dans l'ordre de la methode.</summary>
+  TRecordedEndpoint = class
+  public
+    Service: string;
+    Method: string;
+    ParamRest: TList<string>;
+    ParamCode: TList<string>;
+    constructor Create;
+    destructor Destroy; override;
+  end;
+
   TServiceOptions = class
   private
     FEndpointNames: TObjectDictionary<string, TEndpointNames>;
+    FRecordNames: Boolean;
+    FRecorded: TObjectDictionary<string, TRecordedEndpoint>;
     FMethodNaming: TNamingOptions;
     FServiceNaming: TNamingOptions;
     FInterfaceNaming: TNamingOptions;
@@ -116,6 +130,11 @@ type
     property MaxUrlLength: Integer read FMaxUrlLength write FMaxUrlLength;
     /// <summary>Noms imposes par endpoint, indexes par cle normalisee (D13). Renseigne par le parametrage seulement.</summary>
     property EndpointNames: TObjectDictionary<string, TEndpointNames> read FEndpointNames;
+    /// <summary>Commande « completer » : la generation consigne les noms finals de chaque endpoint dans Recorded.
+    /// Inactif par defaut (la sortie ne change pas).</summary>
+    property RecordNames: Boolean read FRecordNames write FRecordNames;
+    /// <summary>Noms finals consignes, indexes par cle normalisee (D13) ; rempli seulement avec RecordNames.</summary>
+    property Recorded: TObjectDictionary<string, TRecordedEndpoint> read FRecorded;
   end;
 
   TGeneratorOptions = class
@@ -128,6 +147,7 @@ type
     FBootstrapFile: string;
     FTargetName: string;
     FApply: Boolean;
+    FComplete: Boolean;
   public
     /// <summary>Mode parametrage (-s) : fichier de parametrage ; vide = mode historique (-i -o ...).</summary>
     property SettingsFile: string read FSettingsFile write FSettingsFile;
@@ -139,6 +159,8 @@ type
     property TargetName: string read FTargetName write FTargetName;
     /// <summary>Amorcage : ecrire les ajouts (-apply) au lieu d'un simple rapport.</summary>
     property Apply: Boolean read FApply write FApply;
+    /// <summary>Completer (-complete) : ecrire les noms Delphi par defaut des endpoints de la cible (M11, D29).</summary>
+    property Complete: Boolean read FComplete write FComplete;
     property InputDocument: string read FInputDocument write FInputDocument;
     property OutputFolder: string read FOutputFolder write FOutputFolder;
     /// <summary>Vrai lorsque l'aide a ete demandee sur la ligne de commande.</summary>
@@ -354,6 +376,7 @@ constructor TServiceOptions.Create;
 begin
   inherited Create;
   FEndpointNames := TObjectDictionary<string, TEndpointNames>.Create([doOwnsValues]);
+  FRecorded := TObjectDictionary<string, TRecordedEndpoint>.Create([doOwnsValues]);
   FMaxUrlLength := 2000;
   FInterfaceGuids := TStringMapping.Create;
   FMethodNaming := TNamingOptions.Create;
@@ -387,6 +410,23 @@ begin
   FClassNaming.Free;
   FParamNaming.Free;
   FEndpointNames.Free;
+  FRecorded.Free;
+  inherited;
+end;
+
+{ TRecordedEndpoint }
+
+constructor TRecordedEndpoint.Create;
+begin
+  inherited Create;
+  ParamRest := TList<string>.Create;
+  ParamCode := TList<string>.Create;
+end;
+
+destructor TRecordedEndpoint.Destroy;
+begin
+  ParamCode.Free;
+  ParamRest.Free;
   inherited;
 end;
 

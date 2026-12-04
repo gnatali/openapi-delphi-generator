@@ -76,6 +76,31 @@ type
 
 function RunBootstrap(const Request: TBootstrapRequest): TBootstrapResult;
 
+type
+  /// <summary>Commande « completer » (D29, M11) : ecrit dans le parametrage les noms Delphi par defaut (service,
+  /// methode, parametres) des endpoints de la cible auxquels il manque des cles, pour relecture. Les cles deja
+  /// presentes ne sont jamais modifiees ; deux appels de suite : le second n'ecrit rien.</summary>
+  TCompleteRequest = record
+    SettingsFile: string;
+    /// <summary>Cible a completer ; vide : l'unique cible du fichier.</summary>
+    TargetName: string;
+    /// <summary>Ecrit dans le parametrage ; sinon, simple rapport.</summary>
+    Apply: Boolean;
+    Reader: IDocumentReader;
+    Logger: ILogger;
+  end;
+
+  TCompleteResult = record
+    /// <summary>0 reussi, 2 erreur.</summary>
+    ExitCode: Integer;
+    /// <summary>Une ligne "+" par cle ajoutee (ou a ajouter), puis le nombre de changements.</summary>
+    Report: string;
+    Changes: Integer;
+    Messages: TArray<TLogMessage>;
+  end;
+
+function RunComplete(const Request: TCompleteRequest): TCompleteResult;
+
 function FileStatusText(Status: TFileStatus): string;
 
 implementation
@@ -365,6 +390,29 @@ begin
   Result := TJSONObject(Value);
 end;
 
+// Cible visee par une commande d'edition (amorcage, completer) : celle de TargetName, ou l'unique cible ; les
+// cibles qui selectionnent "all" sont refusees (aucun endpoint a nommer). Verb complete la phrase d'erreur.
+function SelectTarget(Settings: TSettings; const TargetName, Verb: string): Integer;
+var
+  I: Integer;
+begin
+  Result := -1;
+  for I := 0 to Settings.Targets.Count - 1 do
+    if (TargetName = '') or (Settings.Targets[I].Name = TargetName) then
+    begin
+      if (TargetName = '') and (Settings.Targets.Count > 1) then
+        raise EGeneratorError.Create('E-PARAM-ILLISIBLE', 'The settings file has several targets: name the target to ' + Verb);
+      Result := I;
+      Break;
+    end;
+  if Result < 0 then
+    raise EGeneratorError.Create('E-PARAM-ILLISIBLE', Format('The target "%s" does not exist', [TargetName]));
+  if Settings.Targets[Result].SelectAll then
+    raise EGeneratorError.Create('E-PARAM-ILLISIBLE',
+      Format('The target "%s" selects "all" endpoints: list the endpoints to %s them', [Settings.Targets[Result].Name, Verb]), '',
+      Format('targets[%d].endpoints', [Result]));
+end;
+
 function RunBootstrap(const Request: TBootstrapRequest): TBootstrapResult;
 var
   Collector: TCollectingLogger;
@@ -421,22 +469,8 @@ begin
       Settings := LoadSettings(Request.SettingsFile);
       Editor.LoadFromFile(Request.SettingsFile);
 
-      Index := -1;
-      for I := 0 to Settings.Targets.Count - 1 do
-        if (Request.TargetName = '') or (Settings.Targets[I].Name = Request.TargetName) then
-        begin
-          if (Request.TargetName = '') and (Settings.Targets.Count > 1) then
-            raise EGeneratorError.Create('E-PARAM-ILLISIBLE', 'The settings file has several targets: name the target to bootstrap');
-          Index := I;
-          Break;
-        end;
-      if Index < 0 then
-        raise EGeneratorError.Create('E-PARAM-ILLISIBLE', Format('The target "%s" does not exist', [Request.TargetName]));
+      Index := SelectTarget(Settings, Request.TargetName, 'bootstrap');
       Target := Settings.Targets[Index];
-      if Target.SelectAll then
-        raise EGeneratorError.Create('E-PARAM-ILLISIBLE',
-          Format('The target "%s" selects "all" endpoints: list the endpoints to bootstrap them', [Target.Name]), '',
-          Format('targets[%d].endpoints', [Index]));
 
       Merged := ReadJsonObject(Reader, Settings.ResolvePath(Settings.SwaggerFile), 'merged');
       Edited := ReadJsonObject(Reader, TPath.GetFullPath(Request.EditedFile), 'edited');
@@ -640,6 +674,148 @@ begin
     Options.Free;
     Edited.Free;
     Merged.Free;
+    Settings.Free;
+    Editor.Free;
+  end;
+  Result.Report := Lines.Text;
+  Lines.Free;
+  Result.Messages := Collector.ToArray;
+end;
+
+{ Completer (M11) }
+
+type
+  /// <summary>La generation a echoue : ses messages sont deja dans le journal.</summary>
+  ECompleteFailed = class(Exception)
+  end;
+
+function RunComplete(const Request: TCompleteRequest): TCompleteResult;
+var
+  Collector: TCollectingLogger;
+  Logger: ILogger;
+  Editor: TSettingsEditor;
+  Settings: TSettings;
+  Target: TTargetSettings;
+  Options: TBuilderOptions;
+  GenRequest: TGenRequest;
+  GenResult: TGenResult;
+  Recorded: TRecordedEndpoint;
+  Lines: TStringList;
+  Index, K, P: Integer;
+  Changes: Integer;
+  Key, Existing: string;
+  Names: TEndpointNameSettings;
+  HasNames: Boolean;
+  Msg: TLogMessage;
+
+  procedure Plus(const Text: string);
+  begin
+    Lines.Add('+ ' + Text);
+    Inc(Changes);
+  end;
+
+begin
+  Result := Default(TCompleteResult);
+  Collector := TCollectingLogger.Create(Request.Logger);
+  Logger := Collector;
+  Lines := TStringList.Create;
+  Editor := TSettingsEditor.Create;
+  Settings := nil;
+  Options := nil;
+  Changes := 0;
+  try
+    try
+      Settings := LoadSettings(Request.SettingsFile);
+      Editor.LoadFromFile(Request.SettingsFile);
+      Index := SelectTarget(Settings, Request.TargetName, 'complete');
+      Target := Settings.Targets[Index];
+
+      // La generation complete de la cible (rien n'est ecrit) consigne les noms finals de chaque endpoint
+      Options := Settings.BuildOptions(Target);
+      Options.ServiceOptions.RecordNames := True;
+      GenRequest := Default(TGenRequest);
+      GenRequest.InputDocument := Settings.ResolvePath(Settings.SwaggerFile);
+      GenRequest.Options := Options;
+      GenRequest.Reader := Request.Reader;
+      GenRequest.Logger := Logger;
+      GenRequest.Selection.Enabled := True;
+      GenRequest.Selection.All := Target.SelectAll;
+      GenRequest.Selection.Keys := Target.Keys;
+      GenRequest.Selection.TargetName := Target.Name;
+      GenRequest.Adaptation := ReadAdaptation(Settings, Target);
+      GenResult := OpenApiGen.Engine.Run(GenRequest);
+      if not GenResult.Success then
+        raise ECompleteFailed.Create('Generation failed'); // les messages sont deja dans le journal
+
+      for Key in Target.Keys do
+      begin
+        if not Options.ServiceOptions.Recorded.TryGetValue(Key, Recorded) then
+        begin
+          Lines.Add('? ' + Key + ': no generated method for this endpoint');
+          Continue;
+        end;
+        Names := Default(TEndpointNameSettings);
+        HasNames := False;
+        for K := 0 to High(Target.EndpointNames) do
+          if Target.EndpointNames[K].Key = Key then
+          begin
+            Names := Target.EndpointNames[K];
+            HasNames := True;
+          end;
+
+        // le service ne se nomme que dans les modes a tags
+        if (Options.ServiceOptions.SolvingMode = TServiceSolvingMode.MultipleClientsFromFirstTagAndOperationId) and
+          (Recorded.Service <> '') and not (HasNames and (Names.Service <> '')) then
+        begin
+          Plus(Format('%s: service = %s', [Key, Recorded.Service]));
+          if Request.Apply then
+            Editor.SetEndpointValueIfAbsent(Index, Key, ['service'], Recorded.Service);
+        end;
+        if (Recorded.Method <> '') and not (HasNames and (Names.Method <> '')) then
+        begin
+          Plus(Format('%s: method = %s', [Key, Recorded.Method]));
+          if Request.Apply then
+            Editor.SetEndpointValueIfAbsent(Index, Key, ['method'], Recorded.Method);
+        end;
+        for P := 0 to Recorded.ParamRest.Count - 1 do
+        begin
+          if HasNames and FindPair(Names.Params, Recorded.ParamRest[P], Existing) then
+            Continue;
+          Plus(Format('%s: params.%s = %s', [Key, Recorded.ParamRest[P], Recorded.ParamCode[P]]));
+          if Request.Apply then
+            Editor.SetEndpointValueIfAbsent(Index, Key, ['params', Recorded.ParamRest[P]], Recorded.ParamCode[P]);
+        end;
+      end;
+
+      if Request.Apply and (Changes > 0) then
+      begin
+        // le parametrage doit rester valide avant d'etre enregistre
+        if not Editor.Validate(TPath.GetDirectoryName(TPath.GetFullPath(Request.SettingsFile)), Msg) then
+          raise EGeneratorError.Create(Msg.Code, 'The completed settings would be invalid: ' + Msg.Text, Msg.EndpointKey, Msg.JsonPath);
+        Editor.SaveToFile(Request.SettingsFile);
+      end;
+      if Request.Apply then
+        Lines.Add(Format('%d change(s) written', [Changes]))
+      else
+        Lines.Add(Format('%d change(s) to apply (use -apply)', [Changes]));
+      Result.Changes := Changes;
+      Result.ExitCode := 0;
+    except
+      on E: ECompleteFailed do
+        Result.ExitCode := 2;
+      on E: EGeneratorError do
+      begin
+        Result.ExitCode := 2;
+        LogErrorTyped(Logger, E);
+      end;
+      on E: Exception do
+      begin
+        Result.ExitCode := 2;
+        LogError(Logger, 'E-GENERATION', E.ClassName + ': ' + E.Message, '');
+      end;
+    end;
+  finally
+    Options.Free;
     Settings.Free;
     Editor.Free;
   end;
