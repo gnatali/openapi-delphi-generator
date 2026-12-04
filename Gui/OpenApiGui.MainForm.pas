@@ -15,6 +15,7 @@ interface
 uses
   Winapi.Windows, Winapi.Messages,
   System.SysUtils, System.Classes, System.UITypes,
+  System.Generics.Collections,
   Vcl.Graphics, Vcl.Forms, Vcl.Controls, Vcl.StdCtrls, Vcl.ExtCtrls, Vcl.ComCtrls, Vcl.Dialogs, Vcl.Menus,
   OpenApiGen.Project,
   OpenApiGen.SettingsEditor,
@@ -54,6 +55,12 @@ type
     FFilterPanel: TPanel;
     FFilterLabel: TLabel;
     FFilter: TEdit;
+    FTickAll, FUntickAll, FInvert, FCompleteAll: TButton;
+    FGroupBy: TCheckBox;
+    FListMenu: TPopupMenu;
+    FMenuTickTag, FMenuUntickTag, FMenuRename, FMenuComplete: TMenuItem;
+    FNameTimer: TTimer;
+    FTagOfKey: TDictionary<string, string>;
     FSummary: TLabel;
     FList: TListView;
     FJson: TMemo;
@@ -70,6 +77,28 @@ type
     procedure DynamicAdd(Sender: TObject);
     procedure DynamicRemove(Sender: TObject);
     procedure ListSelectItem(Sender: TObject; Item: TListItem; Selected: Boolean);
+    procedure ListSubItemDraw(Sender: TCustomListView; Item: TListItem; SubItem: Integer; State: TCustomDrawState; var DefaultDraw: Boolean);
+    procedure ListDblClick(Sender: TObject);
+    procedure ListKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+    procedure ListMenuPopup(Sender: TObject);
+    procedure TickVisible(Mode: Integer);
+    procedure TickAllClick(Sender: TObject);
+    procedure UntickAllClick(Sender: TObject);
+    procedure InvertClick(Sender: TObject);
+    procedure GroupByClick(Sender: TObject);
+    procedure TickTagClick(Sender: TObject);
+    procedure UntickTagClick(Sender: TObject);
+    procedure SetTagChecked(const Tag: string; Checked: Boolean);
+    procedure RenameClick(Sender: TObject);
+    procedure CompleteEndpointClick(Sender: TObject);
+    procedure CompleteAllClick(Sender: TObject);
+    procedure NameTimerTick(Sender: TObject);
+    procedure RefreshNamesNow;
+    procedure ScheduleNames;
+    procedure RefreshNameColumn;
+    procedure RefreshGroupHeaders;
+    function ConfirmLoss(const Keys: TArray<string>): Boolean;
+    function SelectedTag: string;
     function SelectedKey: string;
     procedure ContextOf(SectionIndex: Integer; out Enabled: Boolean; out Key, Dyn: string);
     procedure RefreshDynamics(const Select: string);
@@ -143,6 +172,7 @@ constructor TMainForm.Create(AOwner: TComponent);
 begin
   inherited CreateNew(AOwner);
   FSession := TGuiSession.Create;
+  FTagOfKey := TDictionary<string, string>.Create;
   Caption := AppTitle;
   Position := poScreenCenter;
   Width := 1000;
@@ -155,6 +185,7 @@ end;
 
 destructor TMainForm.Destroy;
 begin
+  FTagOfKey.Free;
   FSession.Free;
   inherited;
 end;
@@ -241,21 +272,54 @@ begin
   FFilterPanel := TPanel.Create(Self);
   FFilterPanel.Parent := FTabEndpoints;
   FFilterPanel.Align := alTop;
-  FFilterPanel.Height := 34;
+  FFilterPanel.Height := 66;
   FFilterPanel.BevelOuter := bvNone;
   FFilterPanel.ParentBackground := False;
   FFilterLabel := TLabel.Create(Self);
   FFilterLabel.Parent := FFilterPanel;
-  FFilterLabel.SetBounds(8, 10, 40, 15);
+  FFilterLabel.SetBounds(8, 12, 40, 15);
   FFilterLabel.Caption := 'Filter:';
   FFilter := TEdit.Create(Self);
   FFilter.Parent := FFilterPanel;
-  FFilter.SetBounds(54, 6, 300, 23);
+  FFilter.SetBounds(54, 8, 220, 23);
+  FFilter.TextHint := 'path, operationId, name...';
   FFilter.OnChange := FilterChange;
+  FTickAll := TButton.Create(Self);
+  FTickAll.Parent := FFilterPanel;
+  FTickAll.SetBounds(286, 7, 84, 25);
+  FTickAll.Caption := 'Tick all';
+  FTickAll.Hint := 'Tick every endpoint shown by the filter';
+  FTickAll.ShowHint := True;
+  FTickAll.OnClick := TickAllClick;
+  FUntickAll := TButton.Create(Self);
+  FUntickAll.Parent := FFilterPanel;
+  FUntickAll.SetBounds(376, 7, 84, 25);
+  FUntickAll.Caption := 'Untick all';
+  FUntickAll.Hint := 'Untick every endpoint shown by the filter';
+  FUntickAll.ShowHint := True;
+  FUntickAll.OnClick := UntickAllClick;
+  FInvert := TButton.Create(Self);
+  FInvert.Parent := FFilterPanel;
+  FInvert.SetBounds(466, 7, 70, 25);
+  FInvert.Caption := 'Invert';
+  FInvert.OnClick := InvertClick;
+  FGroupBy := TCheckBox.Create(Self);
+  FGroupBy.Parent := FFilterPanel;
+  FGroupBy.SetBounds(556, 10, 110, 19);
+  FGroupBy.Caption := 'Group by tag';
+  FGroupBy.Checked := True;
+  FGroupBy.OnClick := GroupByClick;
+  FCompleteAll := TButton.Create(Self);
+  FCompleteAll.Parent := FFilterPanel;
+  FCompleteAll.SetBounds(672, 7, 170, 25);
+  FCompleteAll.Caption := 'Write the default names';
+  FCompleteAll.Hint := 'Write into the settings the Delphi names (service, method, parameters) that are only implicit today, so that they are visible and frozen';
+  FCompleteAll.ShowHint := True;
+  FCompleteAll.OnClick := CompleteAllClick;
 
   FSummary := TLabel.Create(Self);
   FSummary.Parent := FFilterPanel;
-  FSummary.SetBounds(372, 10, 600, 15);
+  FSummary.SetBounds(8, 42, 900, 15);
   FSummary.Caption := '';
 
   // formulaire de l'endpoint selectionne, sous la liste (le plus bas), separe d'elle par un diviseur
@@ -289,16 +353,44 @@ begin
   FList.HideSelection := False;
   Column := FList.Columns.Add;
   Column.Caption := 'Endpoint';
-  Column.Width := 360;
+  Column.Width := 300;
+  Column := FList.Columns.Add;
+  Column.Caption := 'Delphi name (grey: default, not written yet)';
+  Column.Width := 290;
   Column := FList.Columns.Add;
   Column.Caption := 'operationId';
-  Column.Width := 240;
+  Column.Width := 170;
   Column := FList.Columns.Add;
   Column.Caption := 'Note';
-  Column.Width := 280;
+  Column.Width := 190;
+  FList.GroupView := True;
   FList.OnItemChecked := ItemChecked;
   FList.OnCustomDrawItem := ListCustomDraw;
+  FList.OnCustomDrawSubItem := ListSubItemDraw;
   FList.OnSelectItem := ListSelectItem;
+  FList.OnDblClick := ListDblClick;
+  FList.OnKeyDown := ListKeyDown;
+  FListMenu := TPopupMenu.Create(Self);
+  FListMenu.OnPopup := ListMenuPopup;
+  FMenuTickTag := TMenuItem.Create(Self);
+  FMenuTickTag.OnClick := TickTagClick;
+  FListMenu.Items.Add(FMenuTickTag);
+  FMenuUntickTag := TMenuItem.Create(Self);
+  FMenuUntickTag.OnClick := UntickTagClick;
+  FListMenu.Items.Add(FMenuUntickTag);
+  FMenuRename := TMenuItem.Create(Self);
+  FMenuRename.Caption := 'Rename the method... (F2)';
+  FMenuRename.OnClick := RenameClick;
+  FListMenu.Items.Add(FMenuRename);
+  FMenuComplete := TMenuItem.Create(Self);
+  FMenuComplete.Caption := 'Write the default names of this endpoint';
+  FMenuComplete.OnClick := CompleteEndpointClick;
+  FListMenu.Items.Add(FMenuComplete);
+  FList.PopupMenu := FListMenu;
+  FNameTimer := TTimer.Create(Self);
+  FNameTimer.Enabled := False;
+  FNameTimer.Interval := 700;
+  FNameTimer.OnTimer := NameTimerTick;
 
   FJsonPanel := TPanel.Create(Self);
   FJsonPanel.Parent := FTabJson;
@@ -568,7 +660,8 @@ var
   I: Integer;
   Enabled: Boolean;
   Key, Dyn, Value: string;
-  Key2: string;
+  Key2, Hint: string;
+  Field: TGuiField;
 begin
   FUpdating := True;
   try
@@ -587,6 +680,20 @@ begin
       FBindings[I].Row.Enabled := Enabled;
       SetControlValue(FBindings[I].Control, Value);
       FBindings[I].Last := ControlValue(FBindings[I].Control);
+      // champ de l'endpoint non rempli : le nom par defaut calcule est affiche en grise
+      Field := FSections[FBindings[I].Section].Fields[FBindings[I].FieldIndex];
+      if (FBindings[I].Control is TEdit) and (Field.Scope = fsEndpoint) and (Length(Field.Path) = 1) and
+        ((Field.Path[0] = 'service') or (Field.Path[0] = 'method')) then
+      begin
+        Hint := '';
+        if Enabled then
+          Hint := FSession.DefaultOf(CurrentTarget, Key, Field.Path[0]);
+        if Hint = '' then
+          Hint := Field.Example
+        else
+          Hint := Hint + '  (default)';
+        TEdit(FBindings[I].Control).TextHint := Hint;
+      end;
     end;
     Key2 := SelectedKey;
     if (not FSession.Loaded) or (CurrentTarget < 0) then
@@ -644,7 +751,10 @@ begin
   if Field.Scope = fsRoot then
     RefreshList
   else
+  begin
     RefreshState;
+    ScheduleNames;
+  end;
   if (Field.Scope = fsTarget) and (Length(Field.Path) = 1) and (Field.Path[0] = 'name') then
     RefreshTargetNames;
   ShowValidation;
@@ -783,19 +893,48 @@ begin
   end;
 end;
 
+const
+  FlagMissing = 1;
+  FlagExplicit = 2;
+
 procedure TMainForm.RefreshList;
 var
   Row: TGuiEndpoint;
   Item: TListItem;
-  Filter, Note: string;
-  Owner: Integer;
+  Filter, Note, Previous: string;
+  Owner, Flags, I: Integer;
+  Tags: TArray<string>;
+  Group: TListGroup;
 begin
+  Previous := SelectedKey;
   FUpdating := True;
   FList.Items.BeginUpdate;
   try
     FList.Items.Clear;
+    FList.Groups.Clear;
+    FTagOfKey.Clear;
+    FList.GroupView := FGroupBy.Checked;
     if FSession.Loaded and (CurrentTarget >= 0) then
     begin
+      if FGroupBy.Checked then
+      begin
+        Tags := FSession.Tags;
+        for I := 0 to High(Tags) do
+        begin
+          Group := FList.Groups.Add;
+          Group.GroupID := I + 1;
+          Group.State := [lgsNormal, lgsCollapsible];
+          if Tags[I] = '' then
+            Group.Header := '(no tag)'
+          else
+            Group.Header := Tags[I];
+        end;
+        // les cles cochees mais absentes du swagger n'ont pas de tag connu
+        Group := FList.Groups.Add;
+        Group.GroupID := Length(Tags) + 1;
+        Group.State := [lgsNormal, lgsCollapsible];
+        Group.Header := '(not in the swagger)';
+      end;
       Filter := LowerCase(Trim(FFilter.Text));
       for Row in FSession.Rows(CurrentTarget) do
       begin
@@ -803,12 +942,14 @@ begin
           Continue;
         Item := FList.Items.Add;
         Item.Caption := Row.Key;
+        Item.SubItems.Add('');
         Item.SubItems.Add(Row.OperationId);
         Note := '';
+        Flags := 0;
         if Row.Missing then
         begin
           Note := 'not found in the swagger';
-          Item.Data := Pointer(1);
+          Flags := FlagMissing;
         end
         else
         begin
@@ -816,7 +957,17 @@ begin
           if (Owner >= 0) and (Owner <> CurrentTarget) then
             Note := 'in target ' + FSession.TargetName(Owner);
         end;
+        Item.Data := Pointer(Flags);
         Item.SubItems.Add(Note);
+        FTagOfKey.AddOrSetValue(Row.Key, Row.Tag);
+        if FGroupBy.Checked then
+        begin
+          Item.GroupID := Length(Tags) + 1;
+          if not Row.Missing then
+            for I := 0 to High(Tags) do
+              if Tags[I] = Row.Tag then
+                Item.GroupID := I + 1;
+        end;
         Item.Checked := FSession.IsChecked(CurrentTarget, Row.Key);
       end;
     end;
@@ -824,8 +975,352 @@ begin
     FList.Items.EndUpdate;
     FUpdating := False;
   end;
+  if Previous <> '' then
+    for I := 0 to FList.Items.Count - 1 do
+      if FList.Items[I].Caption = Previous then
+      begin
+        FList.Items[I].Selected := True;
+        Break;
+      end;
+  RefreshNameColumn;
+  RefreshGroupHeaders;
   RefreshState;
   RefreshFields;
+  ScheduleNames;
+end;
+
+// Noms Delphi finals connus de la session : gris = valeur par defaut (pas encore ecrite dans le parametrage)
+procedure TMainForm.RefreshNameColumn;
+var
+  I, Flags: Integer;
+  Item: TListItem;
+  Explicit: Boolean;
+  Name: string;
+begin
+  if (not FSession.Loaded) or (CurrentTarget < 0) then
+    Exit;
+  FList.Items.BeginUpdate;
+  try
+    for I := 0 to FList.Items.Count - 1 do
+    begin
+      Item := FList.Items[I];
+      Flags := Integer(Item.Data) and (not FlagExplicit);
+      Name := '';
+      if (Flags and FlagMissing) = 0 then
+      begin
+        Name := FSession.DelphiName(CurrentTarget, Item.Caption, Explicit);
+        if Explicit then
+          Flags := Flags or FlagExplicit;
+      end;
+      Item.Data := Pointer(Flags);
+      if Item.SubItems.Count > 0 then
+        Item.SubItems[0] := Name;
+    end;
+  finally
+    FList.Items.EndUpdate;
+  end;
+end;
+
+procedure TMainForm.RefreshGroupHeaders;
+var
+  I, J, Ticked, Total: Integer;
+  Name: string;
+  Tags: TArray<string>;
+begin
+  if (not FGroupBy.Checked) or (not FSession.Loaded) then
+    Exit;
+  Tags := FSession.Tags;
+  for I := 0 to FList.Groups.Count - 1 do
+  begin
+    Ticked := 0;
+    Total := 0;
+    for J := 0 to FList.Items.Count - 1 do
+      if FList.Items[J].GroupID = FList.Groups[I].GroupID then
+      begin
+        Inc(Total);
+        if FList.Items[J].Checked then
+          Inc(Ticked);
+      end;
+    if I > High(Tags) then
+      Name := '(not in the swagger)'
+    else if Tags[I] = '' then
+      Name := '(no tag)'
+    else
+      Name := Tags[I];
+    FList.Groups[I].Header := Format('%s - %d of %d ticked', [Name, Ticked, Total]);
+  end;
+end;
+
+procedure TMainForm.ListSubItemDraw(Sender: TCustomListView; Item: TListItem; SubItem: Integer; State: TCustomDrawState;
+  var DefaultDraw: Boolean);
+var
+  Flags: Integer;
+begin
+  Flags := Integer(Item.Data);
+  if (Flags and FlagMissing) <> 0 then
+    Sender.Canvas.Font.Color := clRed
+  else if (SubItem = 1) and ((Flags and FlagExplicit) = 0) and not (cdsSelected in State) then
+    Sender.Canvas.Font.Color := clGrayText;
+end;
+
+procedure TMainForm.ScheduleNames;
+begin
+  FNameTimer.Enabled := False;
+  if FSession.Loaded and (CurrentTarget >= 0) and FSession.SwaggerLoaded then
+    FNameTimer.Enabled := True;
+end;
+
+procedure TMainForm.NameTimerTick(Sender: TObject);
+begin
+  FNameTimer.Enabled := False;
+  RefreshNamesNow;
+end;
+
+procedure TMainForm.RefreshNamesNow;
+begin
+  FNameTimer.Enabled := False;
+  if (not FSession.Loaded) or (CurrentTarget < 0) or (not FSession.SwaggerLoaded) then
+    Exit;
+  if not FSession.NamesFresh(CurrentTarget) then
+    FSession.RefreshNames(CurrentTarget);
+  RefreshNameColumn;
+  RefreshFields;
+end;
+
+function TMainForm.SelectedTag: string;
+var
+  Key: string;
+begin
+  Result := '';
+  Key := SelectedKey;
+  if Key <> '' then
+    FTagOfKey.TryGetValue(Key, Result);
+end;
+
+// Confirme la perte des sous-objets (response, urlSplit...) des entrees qui vont etre decochees
+function TMainForm.ConfirmLoss(const Keys: TArray<string>): Boolean;
+begin
+  Result := True;
+  if Length(Keys) = 0 then
+    Exit;
+  Result := MessageDlg(Format('%d ticked endpoint(s) carry additional settings (method, response, urlSplit...) that ' +
+    'will be deleted if unticked. Continue?', [Length(Keys)]), mtWarning, [mbYes, mbNo], 0) = mrYes;
+end;
+
+// Mode : 0 cocher les lignes affichees, 1 les decocher, 2 inverser
+procedure TMainForm.TickVisible(Mode: Integer);
+var
+  ToTick, ToUntick: TList<string>;
+  I: Integer;
+  Item: TListItem;
+  Done: Integer;
+begin
+  if (not FSession.Loaded) or (CurrentTarget < 0) then
+    Exit;
+  ToTick := TList<string>.Create;
+  ToUntick := TList<string>.Create;
+  try
+    for I := 0 to FList.Items.Count - 1 do
+    begin
+      Item := FList.Items[I];
+      if (Integer(Item.Data) and FlagMissing) <> 0 then
+      begin
+        if (Mode <> 0) and Item.Checked then
+          ToUntick.Add(Item.Caption);
+        Continue;
+      end;
+      if Item.Checked then
+      begin
+        if Mode <> 0 then
+          ToUntick.Add(Item.Caption);
+      end
+      else if Mode <> 1 then
+        ToTick.Add(Item.Caption);
+    end;
+    if not ConfirmLoss(FSession.KeysLosingData(CurrentTarget, ToUntick.ToArray)) then
+      Exit;
+    Done := FSession.SetCheckedMany(CurrentTarget, ToUntick.ToArray, False);
+    Done := Done + FSession.SetCheckedMany(CurrentTarget, ToTick.ToArray, True);
+  finally
+    ToUntick.Free;
+    ToTick.Free;
+  end;
+  FJson.Text := FSession.Text;
+  RefreshList;
+  ShowMessageText(Format('%d endpoint(s) changed.', [Done]));
+end;
+
+procedure TMainForm.TickAllClick(Sender: TObject);
+begin
+  TickVisible(0);
+end;
+
+procedure TMainForm.UntickAllClick(Sender: TObject);
+begin
+  TickVisible(1);
+end;
+
+procedure TMainForm.InvertClick(Sender: TObject);
+begin
+  TickVisible(2);
+end;
+
+procedure TMainForm.GroupByClick(Sender: TObject);
+begin
+  RefreshList;
+end;
+
+procedure TMainForm.SetTagChecked(const Tag: string; Checked: Boolean);
+var
+  Keys: TList<string>;
+  Pair: TPair<string, string>;
+  Done: Integer;
+begin
+  if (not FSession.Loaded) or (CurrentTarget < 0) then
+    Exit;
+  Keys := TList<string>.Create;
+  try
+    // seulement les lignes affichees (le filtre s'applique), pas celles absentes du swagger
+    for Pair in FTagOfKey do
+      if Pair.Value = Tag then
+        Keys.Add(Pair.Key);
+    if (not Checked) and (not ConfirmLoss(FSession.KeysLosingData(CurrentTarget, Keys.ToArray))) then
+      Exit;
+    Done := FSession.SetCheckedMany(CurrentTarget, Keys.ToArray, Checked);
+  finally
+    Keys.Free;
+  end;
+  FJson.Text := FSession.Text;
+  RefreshList;
+  ShowMessageText(Format('%d endpoint(s) changed.', [Done]));
+end;
+
+procedure TMainForm.TickTagClick(Sender: TObject);
+begin
+  SetTagChecked(SelectedTag, True);
+end;
+
+procedure TMainForm.UntickTagClick(Sender: TObject);
+begin
+  SetTagChecked(SelectedTag, False);
+end;
+
+procedure TMainForm.ListMenuPopup(Sender: TObject);
+var
+  Key, Tag, Shown: string;
+begin
+  Key := SelectedKey;
+  Tag := SelectedTag;
+  if Tag = '' then
+    Shown := '(no tag)'
+  else
+    Shown := Tag;
+  FMenuTickTag.Caption := 'Tick all the endpoints of ' + Shown;
+  FMenuUntickTag.Caption := 'Untick all the endpoints of ' + Shown;
+  FMenuTickTag.Enabled := Key <> '';
+  FMenuUntickTag.Enabled := Key <> '';
+  FMenuRename.Enabled := (Key <> '') and FSession.EndpointEditable(CurrentTarget, Key);
+  FMenuComplete.Enabled := FMenuRename.Enabled;
+end;
+
+// Renomme la methode Delphi de l'endpoint : ecrit le champ method de l'entree
+procedure TMainForm.RenameClick(Sender: TObject);
+var
+  Key, Current, Value, Msg: string;
+  Field: TGuiField;
+  I, J: Integer;
+  Explicit: Boolean;
+begin
+  Key := SelectedKey;
+  if (Key = '') or (not FSession.EndpointEditable(CurrentTarget, Key)) then
+  begin
+    if Key <> '' then
+      ShowMessageText('Tick the endpoint first: only a ticked endpoint can be renamed.');
+    Exit;
+  end;
+  FlushEdit;
+  Current := FSession.DefaultOf(CurrentTarget, Key, 'method');
+  FSession.DelphiName(CurrentTarget, Key, Explicit);
+  Value := Current;
+  for I := 0 to High(FSections) do
+    if FSections[I].ForEndpoint then
+      for J := 0 to High(FSections[I].Fields) do
+        if (Length(FSections[I].Fields[J].Path) = 1) and (FSections[I].Fields[J].Path[0] = 'method') then
+        begin
+          Field := FSections[I].Fields[J];
+          Value := FSession.GetField(Field, CurrentTarget, Key, '');
+          if Value = '' then
+            Value := Current;
+          if not InputQuery('Rename the method', 'Delphi method name for ' + Key, Value) then
+            Exit;
+          Value := Trim(Value);
+          if Value = Current then
+            Value := '';
+          if not FSession.SetField(Field, CurrentTarget, Key, '', Value, Msg) then
+          begin
+            ShowMessageText(Msg);
+            Exit;
+          end;
+          FJson.Text := FSession.Text;
+          RefreshList;
+          ShowValidation;
+          Exit;
+        end;
+end;
+
+procedure TMainForm.ListDblClick(Sender: TObject);
+var
+  Point: TPoint;
+  Hit: TListItem;
+begin
+  GetCursorPos(Point);
+  Point := FList.ScreenToClient(Point);
+  Hit := FList.GetItemAt(Point.X, Point.Y);
+  // double-clic sur la colonne du nom Delphi : renommer ; ailleurs, le comportement habituel de la liste
+  if (Hit <> nil) and (Point.X > FList.Columns[0].Width) and (Point.X < FList.Columns[0].Width + FList.Columns[1].Width) then
+    RenameClick(Sender);
+end;
+
+procedure TMainForm.ListKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+begin
+  if (Key = VK_F2) and (Shift = []) then
+  begin
+    Key := 0;
+    RenameClick(Sender);
+  end;
+end;
+
+procedure TMainForm.CompleteEndpointClick(Sender: TObject);
+var
+  Key: string;
+  Added: Integer;
+begin
+  Key := SelectedKey;
+  if Key = '' then
+    Exit;
+  Added := FSession.CompleteNames(CurrentTarget, Key);
+  FJson.Text := FSession.Text;
+  RefreshList;
+  ShowMessageText(Format('%d name(s) written for %s.', [Added, Key]));
+end;
+
+procedure TMainForm.CompleteAllClick(Sender: TObject);
+var
+  Added: Integer;
+begin
+  if (not FSession.Loaded) or (CurrentTarget < 0) then
+    Exit;
+  FlushEdit;
+  Added := FSession.CompleteNames(CurrentTarget);
+  if Added = 0 then
+  begin
+    ShowMessageText('Nothing to write: either every name is already in the settings, or the target takes every ' +
+      'endpoint ("all", untick one to make the list explicit), or the settings do not generate yet (see Verify).');
+    Exit;
+  end;
+  FJson.Text := FSession.Text;
+  RefreshList;
+  ShowMessageText(Format('%d name(s) written in the settings (the generated code does not change).', [Added]));
 end;
 
 procedure TMainForm.RefreshAll;
@@ -1052,6 +1547,7 @@ var
   Png: TPngImage;
 begin
   Show;
+  RefreshNamesNow;
   if (Page >= 0) and (Page < FPages.PageCount) then
     FPages.ActivePageIndex := Page;
   if (Row >= 0) and (Row < FList.Items.Count) then
@@ -1206,7 +1702,11 @@ begin
       ShowMessageText(Format('"%s" already belongs to another target (an endpoint belongs to one target only).', [Key]));
   end
   else
+  begin
     FJson.Text := FSession.Text;
+    RefreshGroupHeaders;
+    ScheduleNames;
+  end;
   RefreshState;
   RefreshFields;
 end;
@@ -1214,7 +1714,7 @@ end;
 procedure TMainForm.ListCustomDraw(Sender: TCustomListView; Item: TListItem; State: TCustomDrawState;
   var DefaultDraw: Boolean);
 begin
-  if Item.Data <> nil then
+  if (Integer(Item.Data) and FlagMissing) <> 0 then
     Sender.Canvas.Font.Color := clRed;
 end;
 
