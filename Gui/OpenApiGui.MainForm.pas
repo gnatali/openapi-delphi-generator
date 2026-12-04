@@ -16,7 +16,7 @@ uses
   Winapi.Windows, Winapi.Messages,
   System.SysUtils, System.Classes, System.UITypes,
   System.Generics.Collections,
-  Vcl.Graphics, Vcl.Forms, Vcl.Controls, Vcl.StdCtrls, Vcl.ExtCtrls, Vcl.ComCtrls, Vcl.Dialogs, Vcl.Menus, Vcl.Grids,
+  Vcl.Graphics, Vcl.Forms, Vcl.Controls, Vcl.StdCtrls, Vcl.ExtCtrls, Vcl.ComCtrls, Vcl.Dialogs, Vcl.Menus, Vcl.Grids, Vcl.ImgList,
   OpenApiGen.Logging,
   OpenApiGen.Project,
   OpenApiGen.SettingsEditor,
@@ -52,6 +52,7 @@ type
     FDetailSplitter: TSplitter;
     FEndpointHint: TLabel;
     FPanelTop: TPanel;
+    FTopLine: TBevel;
     FNew, FOpen, FSave, FCheck, FGenerate: TButton;
     FMenu: TMainMenu;
     FRecentMenu: TMenuItem;
@@ -80,6 +81,7 @@ type
     FTagOfKey: TDictionary<string, string>;
     FSummary: TLabel;
     FList: TListView;
+    FRowImages: TImageList;
     FJson: TMemo;
     FJsonPanel: TPanel;
     FApplyJson: TButton;
@@ -202,6 +204,15 @@ uses
 
 const
   AppTitle = 'OpenApiDelphiGenGui';
+  // Espacement sur une grille de 8 px (mise a l'echelle ensuite par ScaleForPPI)
+  Gap = 8;
+  ButtonW = 88;
+  ButtonH = 27;
+  // Couleurs d'etat, contraste >= 4,5:1 sur fond clair (clGrayText et clRed purs sont trop pales)
+  ColMuted = TColor($00595959);
+  ColError = TColor($000000C0);
+  ColWarn = TColor($0000579C);
+  ColOk = TColor($00327D2E);
 
 type
   // acces a OnResize, protege dans TStringGrid
@@ -227,7 +238,10 @@ begin
   Caption := AppTitle;
   Position := poScreenCenter;
   Width := 1000;
-  Height := 860;
+  Height := 900;
+  // en dessous, les rangees de boutons et les colonnes se chevauchent
+  Constraints.MinWidth := 860;
+  Constraints.MinHeight := 620;
   OnCloseQuery := FormCloseQuery;
   OnClose := FormClose;
   BuildControls;
@@ -254,9 +268,15 @@ function TMainForm.AddButton(const Caption: string; Left: Integer; Handler: TNot
 begin
   Result := TButton.Create(Self);
   Result.Parent := FPanelTop;
-  Result.SetBounds(Left, 8, 90, 25);
+  Result.SetBounds(Left, Gap, ButtonW, ButtonH);
   Result.Caption := Caption;
   Result.OnClick := Handler;
+end;
+
+// Libelle gris discret (aides, resumes) : meme couleur partout
+procedure Mute(Control: TLabel);
+begin
+  Control.Font.Color := ColMuted;
 end;
 
 procedure TMainForm.BuildControls;
@@ -272,24 +292,33 @@ begin
   FPanelTop := TPanel.Create(Self);
   FPanelTop.Parent := Self;
   FPanelTop.Align := alTop;
-  FPanelTop.Height := 41;
+  FPanelTop.Height := 44;
   FPanelTop.BevelOuter := bvNone;
   FPanelTop.ParentBackground := False;
 
-  FNew := AddButton('New...', 8, NewClick);
-  FOpen := AddButton('Open...', 104, OpenClick);
-  FSave := AddButton('Save', 200, SaveClick);
-  FCheck := AddButton('Verify', 314, CheckClick);
-  FGenerate := AddButton('Generate', 410, GenerateClick);
-  FTargetLabel := TLabel.Create(Self);
-  FTargetLabel.Parent := FPanelTop;
-  FTargetLabel.SetBounds(530, 13, 40, 15);
-  FTargetLabel.Caption := 'Target:';
+  // trois groupes : fichier | actions sur le parametrage | cible (a droite)
+  FNew := AddButton('New...', Gap, NewClick);
+  FOpen := AddButton('Open...', Gap + 96, OpenClick);
+  FSave := AddButton('Save', Gap + 192, SaveClick);
+  FCheck := AddButton('Verify', Gap + 312, CheckClick);
+  FGenerate := AddButton('Generate', Gap + 408, GenerateClick);
+  FGenerate.Font.Style := [fsBold];
+  FTopLine := TBevel.Create(Self);
+  FTopLine.Parent := FPanelTop;
+  FTopLine.Shape := bsTopLine;
+  FTopLine.Align := alBottom;
+  FTopLine.Height := 2;
   FTargets := TComboBox.Create(Self);
   FTargets.Parent := FPanelTop;
-  FTargets.SetBounds(576, 9, 240, 23);
+  FTargets.SetBounds(FPanelTop.ClientWidth - Gap - 240, 10, 240, 23);
+  FTargets.Anchors := [akTop, akRight];
   FTargets.Style := csDropDownList;
   FTargets.OnChange := TargetChange;
+  FTargetLabel := TLabel.Create(Self);
+  FTargetLabel.Parent := FPanelTop;
+  FTargetLabel.SetBounds(FTargets.Left - 8 - 40, 14, 40, 15);
+  FTargetLabel.Anchors := [akTop, akRight];
+  FTargetLabel.Caption := 'Target:';
 
   FBottom := TPageControl.Create(Self);
   FBottom.Parent := Self;
@@ -306,6 +335,8 @@ begin
   FMessages.Parent := FTabMessages;
   FMessages.Align := alClient;
   FMessages.ReadOnly := True;
+  FMessages.Color := clWindow;
+  FMessages.BorderStyle := bsNone;
   FMessages.ScrollBars := ssBoth;
   FMessages.WordWrap := False;
   FMessages.Hint := 'Click a message that names a field or an endpoint to go to it';
@@ -326,7 +357,8 @@ begin
   FOpenFolder.Enabled := False;
   FFilesSummary := TLabel.Create(Self);
   FFilesSummary.Parent := FFilesPanel;
-  FFilesSummary.SetBounds(150, 8, 700, 15);
+  FFilesSummary.SetBounds(150, 9, 700, 15);
+  Mute(FFilesSummary);
   FFilesSummary.Caption := 'Verify or Generate to list the files here.';
   FFiles := TListView.Create(Self);
   FFiles.Parent := FTabFiles;
@@ -350,7 +382,7 @@ begin
   FSplitter.Parent := Self;
   FSplitter.Align := alBottom;
   FSplitter.Top := FBottom.Top - 1;
-  FSplitter.Height := 5;
+  FSplitter.Height := 6;
 
   FPages := TPageControl.Create(Self);
   FPages.Parent := Self;
@@ -401,54 +433,57 @@ begin
   FFilterPanel := TPanel.Create(Self);
   FFilterPanel.Parent := FTabEndpoints;
   FFilterPanel.Align := alTop;
-  FFilterPanel.Height := 66;
+  FFilterPanel.Height := 72;
   FFilterPanel.BevelOuter := bvNone;
   FFilterPanel.ParentBackground := False;
+  // ligne 1 : recherche, actions de coche, puis (a droite) l'action d'ecriture des noms
+  // ligne 2 : options d'affichage, puis le resume
   FFilterLabel := TLabel.Create(Self);
   FFilterLabel.Parent := FFilterPanel;
-  FFilterLabel.SetBounds(8, 12, 40, 15);
+  FFilterLabel.SetBounds(Gap, 14, 40, 15);
   FFilterLabel.Caption := 'Filter:';
   FFilter := TEdit.Create(Self);
   FFilter.Parent := FFilterPanel;
-  FFilter.SetBounds(54, 8, 220, 23);
+  FFilter.SetBounds(54, 10, 240, 23);
   FFilter.TextHint := 'path, operationId, name...';
   FFilter.OnChange := FilterChange;
   FFilter.OnKeyDown := FilterKeyDown;
   FTickAll := TButton.Create(Self);
   FTickAll.Parent := FFilterPanel;
-  FTickAll.SetBounds(286, 7, 84, 25);
+  FTickAll.SetBounds(310, 8, 84, ButtonH);
   FTickAll.Caption := 'Tick all';
   FTickAll.Hint := 'Tick every endpoint shown by the filter';
   FTickAll.ShowHint := True;
   FTickAll.OnClick := TickAllClick;
   FUntickAll := TButton.Create(Self);
   FUntickAll.Parent := FFilterPanel;
-  FUntickAll.SetBounds(376, 7, 84, 25);
+  FUntickAll.SetBounds(400, 8, 84, ButtonH);
   FUntickAll.Caption := 'Untick all';
   FUntickAll.Hint := 'Untick every endpoint shown by the filter';
   FUntickAll.ShowHint := True;
   FUntickAll.OnClick := UntickAllClick;
   FInvert := TButton.Create(Self);
   FInvert.Parent := FFilterPanel;
-  FInvert.SetBounds(466, 7, 70, 25);
+  FInvert.SetBounds(490, 8, 84, ButtonH);
   FInvert.Caption := 'Invert';
   FInvert.OnClick := InvertClick;
-  FGroupBy := TCheckBox.Create(Self);
-  FGroupBy.Parent := FFilterPanel;
   FOnlyTicked := TCheckBox.Create(Self);
   FOnlyTicked.Parent := FFilterPanel;
-  FOnlyTicked.SetBounds(556, 10, 100, 19);
+  FOnlyTicked.SetBounds(Gap, 42, 104, 19);
   FOnlyTicked.Caption := 'Ticked only';
   FOnlyTicked.Hint := 'Show only the ticked endpoints';
   FOnlyTicked.ShowHint := True;
   FOnlyTicked.OnClick := GroupByClick;
-  FGroupBy.SetBounds(662, 10, 110, 19);
+  FGroupBy := TCheckBox.Create(Self);
+  FGroupBy.Parent := FFilterPanel;
+  FGroupBy.SetBounds(120, 42, 112, 19);
   FGroupBy.Caption := 'Group by tag';
   FGroupBy.Checked := True;
   FGroupBy.OnClick := GroupByClick;
   FCompleteAll := TButton.Create(Self);
   FCompleteAll.Parent := FFilterPanel;
-  FCompleteAll.SetBounds(780, 7, 170, 25);
+  FCompleteAll.SetBounds(FFilterPanel.ClientWidth - Gap - 176, 8, 176, ButtonH);
+  FCompleteAll.Anchors := [akTop, akRight];
   FCompleteAll.Caption := 'Write the default names';
   FCompleteAll.Hint := 'Write into the settings the Delphi names (service, method, parameters) that are only implicit today, so that they are visible and frozen';
   FCompleteAll.ShowHint := True;
@@ -456,7 +491,10 @@ begin
 
   FSummary := TLabel.Create(Self);
   FSummary.Parent := FFilterPanel;
-  FSummary.SetBounds(8, 42, 900, 15);
+  // sur la ligne des options, apres elles ; le texte n'est jamais coupe : il suit la largeur de la fiche
+  FSummary.AutoSize := False;
+  FSummary.SetBounds(250, 43, FFilterPanel.ClientWidth - 250 - Gap, 15);
+  FSummary.Anchors := [akLeft, akTop, akRight];
   FSummary.Caption := '';
 
   // formulaire de l'endpoint selectionne, sous la liste (le plus bas), separe d'elle par un diviseur
@@ -468,13 +506,16 @@ begin
   FDetailPanel.Align := alBottom;
   FDetailSplitter := TSplitter.Create(Self);
   FDetailSplitter.Parent := FTabEndpoints;
-  FDetailSplitter.Height := 5;
-  FDetailSplitter.Top := 9000;
   FDetailSplitter.Align := alBottom;
+  FDetailSplitter.Height := 6;
+  // le diviseur doit etre juste au-dessus du panneau : l'ordre des alBottom suit leur Top
+  FDetailSplitter.Top := FDetailPanel.Top - 1;
   FEndpointHint := TLabel.Create(Self);
   FEndpointHint.Parent := FDetailPanel;
   FEndpointHint.Align := alTop;
   FEndpointHint.AlignWithMargins := True;
+  FEndpointHint.Margins.SetBounds(Gap, 6, Gap, 4);
+  Mute(FEndpointHint);
   FEndpointHint.Caption := '';
   for I := 0 to High(FSections) do
     if FSections[I].ForEndpoint then
@@ -488,6 +529,11 @@ begin
   FList.ReadOnly := True;
   FList.RowSelect := True;
   FList.HideSelection := False;
+  // lignes plus hautes (24 px) : une image vide de cette hauteur fixe la hauteur des lignes
+  FRowImages := TImageList.Create(Self);
+  FRowImages.Width := 1;
+  FRowImages.Height := 24;
+  FList.SmallImages := FRowImages;
   Column := FList.Columns.Add;
   Column.Caption := 'Endpoint';
   Column.Width := 300;
@@ -663,7 +709,7 @@ begin
   else if IsMultiLine(Field.Kind) then
     Row.Height := 62
   else
-    Row.Height := 28;
+    Row.Height := 30;
   Row.Top := Y;
   Row.Align := alTop;
   Inc(Y, Row.Height);
@@ -671,7 +717,7 @@ begin
   Caption := TLabel.Create(Self);
   Caption.Parent := Row;
   Caption.AutoSize := False;
-  Caption.SetBounds(8, 6, 176, 15);
+  Caption.SetBounds(Gap, 8, 176, 15);
   Caption.Caption := Field.Caption;
   if Field.Hint <> '' then
   begin
@@ -684,7 +730,7 @@ begin
     Hint.Parent := Row;
     Hint.AutoSize := False;
     Hint.WordWrap := True;
-    Hint.Font.Color := clGrayText;
+    Hint.Font.Color := ColMuted;
     if IsGrid(Field.Kind) then
     begin
       Hint.SetBounds(8, 22, 176, 90);
@@ -762,7 +808,7 @@ begin
   end;
   Control.Align := alClient;
   Control.AlignWithMargins := True;
-  Control.Margins.SetBounds(190, 2, 8, 2);
+  Control.Margins.SetBounds(190, 3, 8, 3);
   Control.Tag := Length(FBindings);
   if Field.Hint <> '' then
   begin
@@ -827,7 +873,7 @@ begin
     Caption.AutoSize := False;
     Caption.Height := 34;
     Caption.WordWrap := True;
-    Caption.Font.Color := clGrayText;
+    Caption.Font.Color := ColMuted;
     Caption.Caption := Section.Help;
   end;
   if Length(Section.DynamicPath) > 0 then
@@ -946,6 +992,7 @@ var
   Enabled: Boolean;
   Key, Dyn, Value: string;
   Key2: string;
+  EditingEndpoint: Boolean;
 begin
   FUpdating := True;
   try
@@ -979,6 +1026,19 @@ begin
     else
       FEndpointHint.Caption := 'Tick the endpoint to edit its settings (an "all" target must first become an ' +
         'explicit list: untick one endpoint, then tick it back).';
+    // titre du formulaire en gras et en couleur normale quand un endpoint est editable, indication grise sinon
+    EditingEndpoint := FSession.Loaded and (CurrentTarget >= 0) and (Key2 <> '') and
+      FSession.EndpointEditable(CurrentTarget, Key2);
+    if EditingEndpoint then
+    begin
+      FEndpointHint.Font.Style := [fsBold];
+      FEndpointHint.Font.Color := clWindowText;
+    end
+    else
+    begin
+      FEndpointHint.Font.Style := [];
+      FEndpointHint.Font.Color := ColMuted;
+    end;
   finally
     FUpdating := False;
   end;
@@ -1426,7 +1486,7 @@ begin
       if (FBindings[I].Section = Loc.Section) and (FBindings[I].FieldIndex = Loc.Field) then
       begin
         FInvalid := I;
-        FBindings[I].CaptionLabel.Font.Color := clRed;
+        FBindings[I].CaptionLabel.Font.Color := ColError;
         FBindings[I].CaptionLabel.Font.Style := [fsBold];
         Break;
       end;
@@ -1541,10 +1601,10 @@ procedure TMainForm.FilesCustomDraw(Sender: TCustomListView; Item: TListItem; St
   var DefaultDraw: Boolean);
 begin
   case TFileStatus(Integer(Item.Data)) of
-    fsMissing, fsDiffers: Sender.Canvas.Font.Color := clRed;
-    fsEolOnly: Sender.Canvas.Font.Color := clMaroon;
-    fsWritten: Sender.Canvas.Font.Color := clGreen;
-    fsIdentical, fsUnchanged: Sender.Canvas.Font.Color := clGrayText;
+    fsMissing, fsDiffers: Sender.Canvas.Font.Color := ColError;
+    fsEolOnly: Sender.Canvas.Font.Color := ColWarn;
+    fsWritten: Sender.Canvas.Font.Color := ColOk;
+    fsIdentical, fsUnchanged: Sender.Canvas.Font.Color := ColMuted;
   end;
 end;
 
@@ -1596,20 +1656,20 @@ begin
   if (not FSession.Loaded) or (CurrentTarget < 0) then
   begin
     FSummary.Caption := 'Click New to start from a swagger, or Open a settings file (a file can also be dropped on the window).';
-    FSummary.Font.Color := clWindowText;
+    FSummary.Font.Color := ColMuted;
     Exit;
   end;
   Missing := Length(FSession.MissingKeys(CurrentTarget));
   if not FSession.SwaggerLoaded then
   begin
     FSummary.Caption := 'The swagger could not be read: ' + FSession.SwaggerFile;
-    FSummary.Font.Color := clRed;
+    FSummary.Font.Color := ColError;
   end
   else if Missing > 0 then
   begin
     FSummary.Caption := Format('%d endpoint(s) ticked, %d of them not found in the swagger (in red).',
       [FSession.CheckedCount(CurrentTarget), Missing]);
-    FSummary.Font.Color := clRed;
+    FSummary.Font.Color := ColError;
   end
   else
   begin
@@ -1787,9 +1847,9 @@ var
 begin
   Flags := Integer(Item.Data);
   if (Flags and FlagMissing) <> 0 then
-    Sender.Canvas.Font.Color := clRed
+    Sender.Canvas.Font.Color := ColError
   else if (SubItem = 1) and ((Flags and FlagExplicit) = 0) and not (cdsSelected in State) then
-    Sender.Canvas.Font.Color := clGrayText;
+    Sender.Canvas.Font.Color := ColMuted;
 end;
 
 procedure TMainForm.ScheduleNames;
@@ -2281,7 +2341,7 @@ var
   Png: TPngImage;
 begin
   WindowState := wsNormal;
-  SetBounds(100, 50, Round(1000 * PixelsPerInch / 96), Round(860 * PixelsPerInch / 96));
+  SetBounds(100, 50, Round(1000 * PixelsPerInch / 96), Round(900 * PixelsPerInch / 96));
   Show;
   RefreshNamesNow;
   if (Page >= 0) and (Page < FPages.PageCount) then
@@ -2486,7 +2546,7 @@ procedure TMainForm.ListCustomDraw(Sender: TCustomListView; Item: TListItem; Sta
   var DefaultDraw: Boolean);
 begin
   if (Integer(Item.Data) and FlagMissing) <> 0 then
-    Sender.Canvas.Font.Color := clRed;
+    Sender.Canvas.Font.Color := ColError;
 end;
 
 // Taille et position de la derniere session (registre), ramenees dans l'ecran qui existe encore
