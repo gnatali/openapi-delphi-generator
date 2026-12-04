@@ -215,7 +215,13 @@ For a project that is regenerated over time, a settings file (JSON) replaces `-i
 | `-s:<settings.json> -complete [-target:<name>] [-apply]` | Print the default Delphi names (service, method, parameters) of the target endpoints that have no explicit name in the file. With `-apply`, write them into the settings, adding the missing keys only and never changing an existing value, so that the names are visible, reviewable and frozen. Running it twice changes nothing. The target must list its endpoints (`"all"` is refused). |
 | `-s:<settings.json> -bootstrap:<edited.json> [-target:<name>] [-apply]` | One-off help when migrating from a hand-edited document: propose the names, response fragment and schema replacements that make the generated code match it. |
 
-The VCL tool `Gui\OpenApiDelphiGenGui.dproj` edits the same file (endpoint check boxes and one form per section).
+The VCL tool `Gui\OpenApiDelphiGenGui.dproj` (`OpenApiDelphiGenGui [settings.json]`) edits the same file and does not need the command line:
+
+* **Start from a swagger**: `File > New from a swagger...` (Ctrl+N), `Open...` on a swagger, or dropping a swagger on the window runs the same logic as `-init` after a wizard (client name, target, files, mode, API URL) that shows what will be created. Recent files are remembered.
+* **Endpoints**: grouped by tag, with the final Delphi name (`Service.Method`) next to each endpoint, grey while it is only the default. Tick or untick all the filtered endpoints, invert, tick a whole tag from the context menu, rename a method (F2 or double click), and `Write the default names` to freeze the implicit names in the file (the interface form of `-complete`). The form of the selected endpoint is under the list.
+* **Forms**: one tab per section, with an explanation at the top, tooltips, grids for the `name=value` settings (`Add...` proposes the tags, operationIds, parameters and schemas found in the swagger), and the rarely used sections (Client, CheckError, Test project) under `Advanced`. A dot on a tab means that its section holds values.
+* **Errors**: click a message to jump to the field or endpoint it names; the field is shown in red and its tab gets a `!`. `Verify` (F6) and `Generate` (F5) list every file with its status (identical, differs, missing, written) and open its folder.
+* The window size and position are remembered (registry, `HKCU\Software\OpenApiDelphiGen\Gui`); the interface follows the screen DPI.
 
 #### Target keys
 
