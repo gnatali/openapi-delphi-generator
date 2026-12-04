@@ -352,7 +352,7 @@ begin
   if Value = nil then
   begin
     if Required then
-      Fail('E-PARAM-ILLISIBLE', Format('Missing key "%s"', [Join(Path, Name)]), Join(Path, Name));
+      Fail('E-PARAM-ILLISIBLE', Format('Missing key "%s": this value is required', [Join(Path, Name)]), Join(Path, Name));
     Exit;
   end;
   if (not (Value is TJSONString)) or (Value is TJSONNumber) then
@@ -575,6 +575,9 @@ begin
   Adaptation := Default(TResponseAdaptation);
   Obj := AsObject(Value, Path);
   CheckKeys(Obj, Path, ['schema', 'mode']);
+  if Obj.GetValue('schema') = nil then
+    Fail('E-PARAM-ILLISIBLE', Format('"%s": a response adaptation needs the name of the schema to use; give it, or clear the response mode too',
+      [Join(Path, 'schema')]), Join(Path, 'schema'));
   Adaptation.Schema := GetString(Obj, Path, 'schema', True);
   Mode := GetString(Obj, Path, 'mode', False);
   if (Mode = '') or (Mode = 'replace') then
