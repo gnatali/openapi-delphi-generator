@@ -8,7 +8,7 @@ The generator creates the DTO classes (representing the JSON definitions used by
 
 ## Usage
 
-[Download the binaries](https://github.com/landgraf-dev/openapi-delphi-generator/releases) and decompress in a folder in your disk. The generator is a single command-line exe file named `OpenApiDelphiGen.exe`. Execute it passing the proper command-line parameters. The tool provides a help file showing you all the available options.
+[Download the binaries](https://github.com/gnatali/openapi-delphi-generator/releases) and decompress in a folder in your disk. The generator is a single command-line exe file named `OpenApiDelphiGen.exe`. Execute it passing the proper command-line parameters. The tool provides a help file showing you all the available options.
 
 ### Generating the client
 
@@ -214,7 +214,128 @@ For a project that is regenerated over time, a settings file (JSON) replaces `-i
 | `-s:<settings.json> -complete [-target:<name>] [-apply]` | Print the default Delphi names (service, method, parameters) of the target endpoints that have no explicit name in the file. With `-apply`, write them into the settings, adding the missing keys only and never changing an existing value, so that the names are visible, reviewable and frozen. Running it twice changes nothing. The target must list its endpoints (`"all"` is refused). |
 | `-s:<settings.json> -bootstrap:<edited.json> [-target:<name>] [-apply]` | One-off help when migrating from a hand-edited document: propose the names, response fragment and schema replacements that make the generated code match it. |
 
-A target also accepts, among other keys: `names` (naming tables), `responseFragments`, `schemaReplacements`, `keyTypes`, `externalTypes`, `clientConfig`, `checkError`, `maxUrlLength` and `testProject` (a small generated VCL program that calls the generated endpoints). Unknown keys are rejected. The VCL tool `Gui\OpenApiDelphiGenGui.dproj` edits the same file (endpoint check boxes and one form per section).
+The VCL tool `Gui\OpenApiDelphiGenGui.dproj` edits the same file (endpoint check boxes and one form per section).
+
+#### Target keys
+
+Every path is relative to the settings file, and an unknown key is an error (`E-CLE-INCONNUE`). Only `name` and `endpoints` are needed; everything else is optional and, when absent, keeps the historical output.
+
+| Key | Meaning |
+| --- | --- |
+| `name`, `outputDir` | Target name (used by `-target` and in messages) and output folder. |
+| `units` | `client`, `model` and `json`: names of the three generated units (dotted names are accepted). |
+| `output` | `encoding` (`utf-8`, the default, or `utf-8-bom`) and `noForwardDecls` (types are ordered dependencies first, so a forward declaration is written only where a cycle needs it). |
+| `uses` | Units appended to the `uses` clause of the `client`, `model` or `json` unit, without duplicates. |
+| `interfaceGuids` | GUID of every generated service interface, and of the client interface (`I<ClientName>Client`) if you want one. A missing GUID is an error (`E-GUID`), so that regenerating never changes an interface identity. |
+| `names` | Forces names: `service`, `method`, `param` and `schema` map a name of the document to the Delphi name (case sensitive; `schema`, `method` and `param` give the final name, such as `TAnimal`; `service` gives the part inside `I<Service>Service`). An entry the generation does not use is an error (`E-MAPPING-INUTILE`). |
+| `responseFragments`, `schemaReplacements` | OpenAPI 3.x only. Files holding schemas (an OpenAPI document with `components/schemas`) that replace or enrich the response of an endpoint (see `response` below), and names of schemas of the document that are replaced, everywhere in the target, by the schema of the same name found in a fragment. |
+| `keyTypes` | Key type of a generated dictionary: `"Schema.property": "Integer"` (default `String`). |
+| `externalTypes` | Names of array types (for example `stringArray`) that you declare yourself in a unit listed in `uses.model`: their alias is not written, their JSON converters are. |
+| `clientConfig` | Replaces the generated `T<Client>Config`: `class` and `unit` of your configuration class, `constructorParams` (`name`/`type`, taken by the client constructor), `args` (what the client passes to the constructor of the class: `{ "param": ... }` or `{ "literal": ... }`) and `isValide` (adds `IsValide`, true when the base URL is not empty). No base URL is required in the document then. |
+| `checkError` | Per service: overrides `CheckError` to raise your `exception` (constructor taking message, response content and response) with the text of `statuses` (status code to message), or `default`. |
+| `maxUrlLength` | Length (256 to 65535, default 2000) above which `urlSplit` divides a request. |
+| `testProject` | Generates a small VCL program (`dir`, `name`, `baseUrl`, `searchPath`, `constructorArgs`) that calls every generated endpoint with the values you type. Only the file with the list of calls is overwritten by a later generation, so you can edit the others. |
+| `endpoints` | `"all"` or a list of endpoint entries (below). |
+
+An endpoint entry is `{ "key": "GET /pet/{petId}" }` plus, optionally: `service` (tag modes), `method`, `params` (name in the document to Delphi name; the request body is `Body`), `response` (`schema` taken from a fragment, and `mode`: `replace` points the response to that schema, `enrich` merges it into the schema of the document) and `urlSplit` (an array query parameter that is cut into several requests to keep the URL short: `param`, `merge` of the answers as a `list` or a `dictionary`, `property` of the answer that holds them, `ignoreStatus` list). `-complete` fills `service`, `method` and `params` for you.
+
+```json
+{
+    "version": 1,
+    "swagger": "petstore.json",
+    "options": {
+        "ClientName": "PetStore",
+        "ServiceOptions": { "SolvingMode": "MultipleClientsFromFirstTagAndOperationId" }
+    },
+    "targets": [
+        {
+            "name": "Pets",
+            "outputDir": "src",
+            "units": { "client": "PetStore.Client", "model": "PetStore.Model", "json": "PetStore.Json" },
+            "output": { "encoding": "utf-8-bom", "noForwardDecls": true },
+            "uses": { "model": ["PetStore.Types"] },
+            "interfaceGuids": {
+                "IPetService": "{5B0F1A10-0901-4C2A-9D11-A1B2C3D4E5F1}",
+                "IPetStoreClient": "{5B0F1A10-0901-4C2A-9D11-A1B2C3D4E5F2}"
+            },
+            "names": { "schema": { "Pet": "TAnimal" } },
+            "responseFragments": [ "pet-details.json" ],
+            "clientConfig": {
+                "class": "TPetStoreConfig",
+                "unit": "PetStore.Config",
+                "isValide": true,
+                "constructorParams": [ { "name": "pURL", "type": "string" } ],
+                "args": [ { "param": "pURL" } ]
+            },
+            "checkError": {
+                "Pet": {
+                    "exception": "EPetStoreError",
+                    "unit": "PetStore.Errors",
+                    "statuses": { "404": "Pet not found", "503": "Service unavailable" },
+                    "default": "Request failed"
+                }
+            },
+            "maxUrlLength": 2000,
+            "endpoints": [
+                {
+                    "key": "GET /pet/{petId}",
+                    "method": "GetAnimal",
+                    "params": { "petId": "AnimalId" },
+                    "response": { "schema": "AnimalDetails", "mode": "enrich" }
+                },
+                { "key": "POST /pet" }
+            ]
+        }
+    ]
+}
+```
+
+with `pet-details.json` next to it:
+
+```json
+{
+    "openapi": "3.0.3",
+    "info": { "title": "Response fragment", "version": "1" },
+    "components": {
+        "schemas": {
+            "AnimalDetails": {
+                "type": "object",
+                "properties": { "owner": { "type": "string" } }
+            }
+        }
+    }
+}
+```
+
+`urlSplit` and `testProject` on a small API whose `GET /prices?codes=...` answers `{ "items": [ ... ] }`:
+
+```json
+{
+    "key": "GET /prices",
+    "urlSplit": { "param": "codes", "merge": "list", "property": "Items", "ignoreStatus": [ 404 ] }
+}
+```
+
+```json
+"testProject": {
+    "dir": "prices-test",
+    "name": "PricesTest",
+    "baseUrl": "https://api.example.com",
+    "searchPath": [ "..\\Dist" ]
+}
+```
+
+Generated code that uses these options needs the `Dist` units of the same version as the generator (see below).
+
+### Runtime units (`Dist`)
+
+The generated code is only the API-specific part: the HTTP layer and the JSON helpers live in the units of [Dist](Dist), which you add to your project (or to a shared library path). Keep `Dist` in step with the generator you use: a newer generator can emit calls to units that an older `Dist` does not have, and the generated code then fails to compile. In particular:
+
+* `checkError` overrides `TCustomRestService.CheckError` of `OpenApiRest`.
+* `urlSplit` relies on `OpenApiUtils.EncodedQueryLength` and `TCustomRestService.UrlBaseLength` (`OpenApiRest`).
+* Dictionaries read their keys with `JsonWrapper.ObjKeys`, which `OpenApiJson` provides for System.JSON only.
+
+When you update the generator, copy its `Dist` over yours, then regenerate with `-s:<settings> -check` to see what changes.
 
 ### Notes
 
