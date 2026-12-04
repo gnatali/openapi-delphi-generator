@@ -11,6 +11,7 @@ implementation
 
 uses
   System.SysUtils, System.Classes, System.IOUtils,
+  OpenApiGen.Logging,
   OpenApiGui.Sections,
   OpenApiGui.Session,
   TestSupport;
@@ -214,8 +215,51 @@ begin
   end;
 end;
 
+function Msg(const Target, Key, Path: string): TLogMessage;
+begin
+  Result := Default(TLogMessage);
+  Result.Target := Target;
+  Result.EndpointKey := Key;
+  Result.JsonPath := Path;
+end;
+
+procedure TestLocate;
+var
+  Dir: string;
+  Session: TGuiSession;
+  Loc: TGuiLocation;
+  Sections: TArray<TGuiSection>;
+begin
+  Session := NewSession(Target('A', 'out', '[{''key'':''GET /orders/{order_id}''},{''key'':''POST /pets''}]') + ',' +
+    Target('B', 'b', '[]'), Dir);
+  try
+    Sections := GuiSections;
+    Check(Session.Locate(Msg('', '', 'targets[0].units.client'), Loc) and (Loc.Target = 0) and
+      (Sections[Loc.Section].Caption = 'General') and (Sections[Loc.Section].Fields[Loc.Field].Caption = 'Client unit'),
+      'localiser : un champ de la cible par son chemin');
+    Check(Session.Locate(Msg('B', '', 'targets[1].interfaceGuids.IFoo'), Loc) and (Loc.Target = 1) and
+      (Sections[Loc.Section].Fields[Loc.Field].Caption = 'Interface GUIDs'), 'localiser : table, la cle est au-dela du champ');
+    Check(Session.Locate(Msg('', '', 'targets[0].endpoints[1].params.x'), Loc) and (Loc.EndpointKey = 'POST /pets') and
+      Sections[Loc.Section].ForEndpoint and (Sections[Loc.Section].Fields[Loc.Field].Caption = 'Parameters'),
+      'localiser : un endpoint par son rang, puis son champ');
+    Check(Session.Locate(Msg('', '', 'targets[0].checkError.Items.statuses.502'), Loc) and (Loc.Dynamic = 'Items') and
+      (Sections[Loc.Section].Fields[Loc.Field].Caption = 'Status messages'), 'localiser : le service de checkError');
+    Check(Session.Locate(Msg('A', 'GET /orders/{order_id}', ''), Loc) and (Loc.Target = 0) and (Loc.Field < 0) and
+      (Loc.EndpointKey = 'GET /orders/{order_id}'), 'localiser : une cle d''endpoint sans chemin');
+    Check(Session.Locate(Msg('', '', 'swagger'), Loc) and (Sections[Loc.Section].Fields[Loc.Field].Caption = 'Swagger file'),
+      'localiser : le champ racine, sans cible');
+    Check(Session.Locate(Msg('', '', 'targets[0].units.client'), Loc) and (Loc.Target = 0), 'localiser : cible par son rang');
+    Check(not Session.Locate(Msg('', '', ''), Loc), 'localiser : un message sans lieu');
+    Check(not Session.Locate(Msg('Z', '', ''), Loc), 'localiser : cible inconnue sans chemin');
+  finally
+    Session.Free;
+    TDirectory.Delete(Dir, True);
+  end;
+end;
+
 procedure RunListTests;
 begin
+  TestLocate;
   TestSuggestions;
   TestSwaggerFacts;
   TestBulkCheck;

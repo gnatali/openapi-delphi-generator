@@ -34,6 +34,17 @@ type
     Params: TArray<string>;
   end;
 
+  /// <summary>Ou un message du generateur se rapporte dans l'interface (-1 / vide = inconnu).</summary>
+  TGuiLocation = record
+    Target: Integer;
+    /// <summary>Section et champ de OpenApiGui.Sections.GuiSections.</summary>
+    Section, Field: Integer;
+    /// <summary>Endpoint concerne (formulaire de l'endpoint) ; vide si la faute n'est pas celle d'un endpoint.</summary>
+    EndpointKey: string;
+    /// <summary>Nom choisi dans la section (un service de checkError).</summary>
+    Dynamic: string;
+  end;
+
   TGuiSession = class
   strict private
     FEditor: TSettingsEditor;
@@ -125,6 +136,9 @@ type
     function Suggestions(Kind: TGuiSuggest; const Key: string = ''): TArray<string>;
     /// <summary>La section d'une cible (hors endpoint) porte au moins une valeur : sert a marquer son onglet.</summary>
     function SectionHasValues(const Section: TGuiSection; Target: Integer): Boolean;
+    /// <summary>Retrouve la cible, le champ et l'endpoint d'un message (chemin JSON, cible et cle d'endpoint) ;
+    /// faux si rien ne peut etre designe.</summary>
+    function Locate(const Msg: TLogMessage; out Loc: TGuiLocation): Boolean;
 
     /// <summary>Genere (pmGenerate) ou verifie (pmCheck) les cibles du fichier ENREGISTRE.</summary>
     function Run(Mode: TProjectMode): TProjectResult;
@@ -811,6 +825,112 @@ begin
     if Name <> '' then
       Exit(True);
   end;
+end;
+
+function TGuiSession.Locate(const Msg: TLogMessage; out Loc: TGuiLocation): Boolean;
+var
+  Segments, Names, FieldPath: TArray<string>;
+  Indexes: TArray<Integer>;
+  Path, Part: string;
+  Sections: TArray<TGuiSection>;
+  Choice: TEndpointChoice;
+  First, I, J, K, P, Q, Number: Integer;
+  Matches: Boolean;
+  Dynamic: string;
+begin
+  Loc.Target := -1;
+  Loc.Section := -1;
+  Loc.Field := -1;
+  Loc.EndpointKey := '';
+  Loc.Dynamic := '';
+  Result := False;
+  if not FEditor.Loaded then
+    Exit;
+  Path := Msg.JsonPath;
+  // « targets[N].reste » : la cible vient du chemin ; sinon du nom de cible du message
+  if Path.StartsWith('targets[') then
+  begin
+    P := Pos(']', Path);
+    if (P > 0) and TryStrToInt(Copy(Path, 9, P - 9), Number) and (Number >= 0) and (Number < TargetCount) then
+      Loc.Target := Number;
+    Path := Copy(Path, P + 1, MaxInt);
+    if Path.StartsWith('.') then
+      Path := Copy(Path, 2, MaxInt);
+  end;
+  if Loc.Target < 0 then
+  begin
+    for I := 0 to TargetCount - 1 do
+      if (Msg.Target <> '') and (TargetName(I) = Msg.Target) then
+        Loc.Target := I;
+    if (Loc.Target < 0) and (TargetCount = 1) and (Msg.Target = '') and (Path <> '') and (Path <> 'swagger') then
+      Loc.Target := 0;
+  end;
+
+  // segments "nom" ou "nom[N]"
+  Segments := Path.Split(['.']);
+  SetLength(Names, Length(Segments));
+  SetLength(Indexes, Length(Segments));
+  for I := 0 to High(Segments) do
+  begin
+    Part := Segments[I];
+    Indexes[I] := -1;
+    P := Pos('[', Part);
+    Q := Pos(']', Part);
+    if (P > 0) and (Q > P) and TryStrToInt(Copy(Part, P + 1, Q - P - 1), Number) then
+    begin
+      Indexes[I] := Number;
+      Part := Copy(Part, 1, P - 1);
+    end;
+    Names[I] := Part;
+  end;
+
+  First := 0;
+  if (Loc.Target >= 0) and (Length(Names) > 0) and (Names[0] = 'endpoints') then
+  begin
+    if Indexes[0] >= 0 then
+    begin
+      Choice := FEditor.GetEndpoints(Loc.Target);
+      if (not Choice.All) and (Indexes[0] < Length(Choice.Keys)) then
+        Loc.EndpointKey := Choice.Keys[Indexes[0]];
+    end;
+    First := 1;
+  end;
+  if Loc.EndpointKey = '' then
+    Loc.EndpointKey := Msg.EndpointKey;
+
+  // le champ dont le chemin est un debut du chemin restant (un "*" prend le nom de la section)
+  if Path <> '' then
+  begin
+    Sections := GuiSections;
+    for I := 0 to High(Sections) do
+    begin
+      if Sections[I].ForEndpoint <> (First = 1) then
+        Continue;
+      for J := 0 to High(Sections[I].Fields) do
+      begin
+        FieldPath := Sections[I].Fields[J].Path;
+        if Length(FieldPath) > Length(Names) - First then
+          Continue;
+        Matches := True;
+        Dynamic := '';
+        for K := 0 to High(FieldPath) do
+          if FieldPath[K] = '*' then
+            Dynamic := Names[First + K]
+          else if FieldPath[K] <> Names[First + K] then
+            Matches := False;
+        if Matches then
+        begin
+          Loc.Section := I;
+          Loc.Field := J;
+          Loc.Dynamic := Dynamic;
+          Break;
+        end;
+      end;
+      if Loc.Field >= 0 then
+        Break;
+    end;
+  end;
+  Result := (Loc.Target >= 0) or (Loc.Section >= 0) or (Loc.EndpointKey <> '');
 end;
 
 function TGuiSession.Suggestions(Kind: TGuiSuggest; const Key: string): TArray<string>;

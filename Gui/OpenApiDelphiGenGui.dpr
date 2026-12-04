@@ -42,7 +42,7 @@ uses
   OpenApiGui.MainForm in 'OpenApiGui.MainForm.pas';
 
 {$IFDEF DEBUG}
-// Verification visuelle sans clavier : OpenApiDelphiGenGui [parametrage] /shot:<png> [/page:N] [/row:N] [/newshot:<swagger>]
+// Verification visuelle sans clavier : OpenApiDelphiGenGui [parametrage] /shot:<png> [/page:N] [/row:N] [/do:check|msg<N>] [/newshot:<swagger>]
 function SwitchValue(const Name: string): string;
 var
   I: Integer;
@@ -72,7 +72,8 @@ begin
   end;
   if SwitchValue('shot') <> '' then
   begin
-    MainForm.DebugShot(SwitchValue('shot'), StrToIntDef(SwitchValue('page'), -1), StrToIntDef(SwitchValue('row'), -1));
+    MainForm.DebugShot(SwitchValue('shot'), StrToIntDef(SwitchValue('page'), -1), StrToIntDef(SwitchValue('row'), -1),
+      SwitchValue('do'));
     Exit;
   end;
 {$ENDIF}

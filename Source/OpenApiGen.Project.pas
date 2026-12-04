@@ -30,6 +30,8 @@ type
   TFileReport = record
     Target: string;
     FileName: string;
+    /// <summary>Dossier du fichier (chemin resolu), pour l'ouvrir depuis l'interface.</summary>
+    Dir: string;
     Status: TFileStatus;
   end;
 
@@ -329,6 +331,7 @@ begin
 
           Item.Target := Target.Name;
           Item.FileName := GeneratedFile.FileName;
+          Item.Dir := FileDir;
           Item.Status := Compare(Existing, Exists, GeneratedFile.Bytes);
           if Request.Mode = pmCheck then
           begin

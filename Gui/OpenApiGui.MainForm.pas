@@ -17,6 +17,7 @@ uses
   System.SysUtils, System.Classes, System.UITypes,
   System.Generics.Collections,
   Vcl.Graphics, Vcl.Forms, Vcl.Controls, Vcl.StdCtrls, Vcl.ExtCtrls, Vcl.ComCtrls, Vcl.Dialogs, Vcl.Menus, Vcl.Grids,
+  OpenApiGen.Logging,
   OpenApiGen.Project,
   OpenApiGen.SettingsEditor,
   OpenApiGui.Grids,
@@ -28,6 +29,7 @@ type
   TFieldBinding = record
     Section, FieldIndex: Integer;
     Row: TPanel;
+    CaptionLabel: TLabel;
     Control: TWinControl;
     /// <summary>Derniere valeur lue de la session ou enregistree dans celle-ci.</summary>
     Last: string;
@@ -56,6 +58,14 @@ type
     FTargetLabel: TLabel;
     FTargets: TComboBox;
     FMessages: TMemo;
+    FBottom: TPageControl;
+    FTabMessages, FTabFiles: TTabSheet;
+    FFiles: TListView;
+    FFilesPanel: TPanel;
+    FOpenFolder: TButton;
+    FFilesSummary: TLabel;
+    FMsgRefs: TArray<TLogMessage>;
+    FInvalid, FInvalidSection: Integer;
     FSplitter: TSplitter;
     FPages: TPageControl;
     FTabEndpoints, FTabJson: TTabSheet;
@@ -86,6 +96,14 @@ type
     procedure SuggestClick(Sender: TObject);
     procedure RemoveRowClick(Sender: TObject);
     procedure AddNamedRow(BindingIndex: Integer; const Name: string);
+    procedure ShowMessageList(const Lines: TArray<string>; const Refs: TArray<TLogMessage>);
+    procedure MessageClick(Sender: TObject);
+    procedure Navigate(const Loc: TGuiLocation);
+    procedure MarkLocation(const Msg: TLogMessage);
+    procedure ClearMark;
+    procedure ShowFiles(const Outcome: TProjectResult);
+    procedure FilesCustomDraw(Sender: TCustomListView; Item: TListItem; State: TCustomDrawState; var DefaultDraw: Boolean);
+    procedure OpenFolderClick(Sender: TObject);
     procedure RefreshHints;
     procedure RefreshTabMarks;
     procedure FlushEdit;
@@ -159,7 +177,7 @@ type
     procedure OpenFile(const FileName: string);
 {$IFDEF DEBUG}
     /// <summary>Verification visuelle (Debug seulement) : image PNG de la fiche, page et ligne choisies.</summary>
-    procedure DebugShot(const FileName: string; Page, Row: Integer);
+    procedure DebugShot(const FileName: string; Page, Row: Integer; const Action: string);
     procedure DebugShotNew(const Swagger, FileName: string);
 {$ENDIF}
   end;
@@ -174,7 +192,6 @@ uses
 {$IFDEF DEBUG}
   Vcl.Imaging.pngimage,
 {$ENDIF}
-  OpenApiGen.Logging,
   OpenApiGen.Init,
   OpenApiGui.NewForm,
   OpenApiGui.Prefs;
@@ -194,6 +211,8 @@ begin
   FSession := TGuiSession.Create;
   FTagOfKey := TDictionary<string, string>.Create;
   FPendingBinding := -1;
+  FInvalid := -1;
+  FInvalidSection := -1;
   Caption := AppTitle;
   Position := poScreenCenter;
   Width := 1000;
@@ -252,18 +271,65 @@ begin
   FTargets.Style := csDropDownList;
   FTargets.OnChange := TargetChange;
 
+  FBottom := TPageControl.Create(Self);
+  FBottom.Parent := Self;
+  FBottom.Align := alBottom;
+  FBottom.Height := 170;
+  FTabMessages := TTabSheet.Create(Self);
+  FTabMessages.PageControl := FBottom;
+  FTabMessages.Caption := 'Messages';
+  FTabFiles := TTabSheet.Create(Self);
+  FTabFiles.PageControl := FBottom;
+  FTabFiles.Caption := 'Files';
+
   FMessages := TMemo.Create(Self);
-  FMessages.Parent := Self;
-  FMessages.Align := alBottom;
-  FMessages.Height := 130;
+  FMessages.Parent := FTabMessages;
+  FMessages.Align := alClient;
   FMessages.ReadOnly := True;
   FMessages.ScrollBars := ssBoth;
   FMessages.WordWrap := False;
+  FMessages.Hint := 'Click a message that names a field or an endpoint to go to it';
+  FMessages.ShowHint := True;
+  FMessages.OnClick := MessageClick;
+
+  FFilesPanel := TPanel.Create(Self);
+  FFilesPanel.Parent := FTabFiles;
+  FFilesPanel.Align := alTop;
+  FFilesPanel.Height := 32;
+  FFilesPanel.BevelOuter := bvNone;
+  FFilesPanel.ParentBackground := False;
+  FOpenFolder := TButton.Create(Self);
+  FOpenFolder.Parent := FFilesPanel;
+  FOpenFolder.SetBounds(6, 3, 130, 25);
+  FOpenFolder.Caption := 'Open the folder';
+  FOpenFolder.OnClick := OpenFolderClick;
+  FOpenFolder.Enabled := False;
+  FFilesSummary := TLabel.Create(Self);
+  FFilesSummary.Parent := FFilesPanel;
+  FFilesSummary.SetBounds(150, 8, 700, 15);
+  FFilesSummary.Caption := 'Verify or Generate to list the files here.';
+  FFiles := TListView.Create(Self);
+  FFiles.Parent := FTabFiles;
+  FFiles.Align := alClient;
+  FFiles.ViewStyle := vsReport;
+  FFiles.ReadOnly := True;
+  FFiles.RowSelect := True;
+  FFiles.HideSelection := False;
+  FFiles.Columns.Add.Caption := 'Target';
+  FFiles.Columns[0].Width := 120;
+  FFiles.Columns.Add.Caption := 'File';
+  FFiles.Columns[1].Width := 260;
+  FFiles.Columns.Add.Caption := 'Status';
+  FFiles.Columns[2].Width := 110;
+  FFiles.Columns.Add.Caption := 'Folder';
+  FFiles.Columns[3].Width := 420;
+  FFiles.OnCustomDrawItem := FilesCustomDraw;
+  FFiles.OnDblClick := OpenFolderClick;
 
   FSplitter := TSplitter.Create(Self);
   FSplitter.Parent := Self;
   FSplitter.Align := alBottom;
-  FSplitter.Top := FMessages.Top - 1;
+  FSplitter.Top := FBottom.Top - 1;
   FSplitter.Height := 5;
 
   FPages := TPageControl.Create(Self);
@@ -706,6 +772,7 @@ begin
   Binding.Section := SectionIndex;
   Binding.FieldIndex := FieldIndex;
   Binding.Row := Row;
+  Binding.CaptionLabel := Caption;
   Binding.Control := Control;
   SetLength(FBindings, Length(FBindings) + 1);
   FBindings[High(FBindings)] := Binding;
@@ -956,7 +1023,9 @@ begin
         FSectionTabs[I].Caption := FSections[I].Caption + ' ' + Char($2022)
       else
         FSectionTabs[I].Caption := FSections[I].Caption;
-      if Has and FSections[I].Advanced then
+      if I = FInvalidSection then
+        FSectionTabs[I].Caption := FSectionTabs[I].Caption + ' !';
+      if (Has or (I = FInvalidSection)) and FSections[I].Advanced then
         AnyAdvanced := True;
     end;
   if FAdvancedTab <> nil then
@@ -1267,16 +1336,215 @@ end;
 procedure TMainForm.ShowMessageText(const Text: string);
 begin
   FMessages.Text := Text;
+  FMsgRefs := nil;
+end;
+
+// Une ligne par message ; Refs[i] (meme rang) permet d'aller au champ ou a l'endpoint en cliquant la ligne
+procedure TMainForm.ShowMessageList(const Lines: TArray<string>; const Refs: TArray<TLogMessage>);
+var
+  Line: string;
+begin
+  FMessages.Lines.BeginUpdate;
+  try
+    FMessages.Lines.Clear;
+    for Line in Lines do
+      FMessages.Lines.Add(Line);
+  finally
+    FMessages.Lines.EndUpdate;
+  end;
+  FMsgRefs := Refs;
+  FBottom.ActivePage := FTabMessages;
+end;
+
+procedure TMainForm.MessageClick(Sender: TObject);
+var
+  Line: Integer;
+  Loc: TGuiLocation;
+begin
+  Line := FMessages.CaretPos.Y;
+  if (Line < 0) or (Line > High(FMsgRefs)) then
+    Exit;
+  if FSession.Locate(FMsgRefs[Line], Loc) then
+    Navigate(Loc);
+end;
+
+procedure TMainForm.ClearMark;
+begin
+  if (FInvalid >= 0) and (FInvalid <= High(FBindings)) then
+  begin
+    FBindings[FInvalid].CaptionLabel.Font.Color := clWindowText;
+    FBindings[FInvalid].CaptionLabel.Font.Style := [];
+  end;
+  FInvalid := -1;
+  FInvalidSection := -1;
+  RefreshTabMarks;
+end;
+
+// Marque en rouge le champ (et son onglet) que le message designe
+procedure TMainForm.MarkLocation(const Msg: TLogMessage);
+var
+  Loc: TGuiLocation;
+  I: Integer;
+begin
+  if not FSession.Locate(Msg, Loc) then
+    Exit;
+  if (Loc.Target >= 0) and (Loc.Target <> CurrentTarget) then
+    Exit;
+  if Loc.Section < 0 then
+    Exit;
+  FInvalidSection := Loc.Section;
+  if (not FSections[Loc.Section].ForEndpoint) or (Loc.EndpointKey = SelectedKey) then
+    for I := 0 to High(FBindings) do
+      if (FBindings[I].Section = Loc.Section) and (FBindings[I].FieldIndex = Loc.Field) then
+      begin
+        FInvalid := I;
+        FBindings[I].CaptionLabel.Font.Color := clRed;
+        FBindings[I].CaptionLabel.Font.Style := [fsBold];
+        Break;
+      end;
+  RefreshTabMarks;
+end;
+
+// Va au champ ou a l'endpoint que le message designe : cible, onglet, service, ligne de la liste, champ
+procedure TMainForm.Navigate(const Loc: TGuiLocation);
+var
+  I, Attempt: Integer;
+  Found: Boolean;
+begin
+  if (Loc.Target >= 0) and (Loc.Target <> CurrentTarget) and (Loc.Target < FTargets.Items.Count) then
+  begin
+    FTargets.ItemIndex := Loc.Target;
+    TargetChange(FTargets);
+  end;
+  if Loc.EndpointKey <> '' then
+  begin
+    FPages.ActivePage := FTabEndpoints;
+    for Attempt := 1 to 2 do
+    begin
+      Found := False;
+      for I := 0 to FList.Items.Count - 1 do
+        if FList.Items[I].Caption = Loc.EndpointKey then
+        begin
+          FList.Items[I].Selected := True;
+          FList.Items[I].Focused := True;
+          FList.Items[I].MakeVisible(False);
+          Found := True;
+          Break;
+        end;
+      if Found or (FFilter.Text = '') then
+        Break;
+      FFilter.Text := '';
+    end;
+  end;
+  if Loc.Section >= 0 then
+  begin
+    if FSections[Loc.Section].ForEndpoint then
+      FPages.ActivePage := FTabEndpoints
+    else if FSectionTabs[Loc.Section] <> nil then
+    begin
+      if FSections[Loc.Section].Advanced then
+      begin
+        FPages.ActivePage := FAdvancedTab;
+        FAdvancedPages.ActivePage := FSectionTabs[Loc.Section];
+      end
+      else
+        FPages.ActivePage := FSectionTabs[Loc.Section];
+    end;
+    if (Loc.Dynamic <> '') and (FDynCombos[Loc.Section] <> nil) then
+    begin
+      I := FDynCombos[Loc.Section].Items.IndexOf(Loc.Dynamic);
+      if I >= 0 then
+      begin
+        FDynCombos[Loc.Section].ItemIndex := I;
+        RefreshFields;
+      end;
+    end;
+    for I := 0 to High(FBindings) do
+      if (FBindings[I].Section = Loc.Section) and (FBindings[I].FieldIndex = Loc.Field) then
+      begin
+        if FBindings[I].Control.CanFocus then
+          ActiveControl := FBindings[I].Control;
+        Break;
+      end;
+  end
+  else if Loc.Target >= 0 then
+    FPages.ActivePageIndex := 1;
+end;
+
+procedure TMainForm.ShowFiles(const Outcome: TProjectResult);
+var
+  F: TFileReport;
+  Item: TListItem;
+  Counts: array[TFileStatus] of Integer;
+  Status: TFileStatus;
+  Summary: string;
+begin
+  for Status := Low(TFileStatus) to High(TFileStatus) do
+    Counts[Status] := 0;
+  FFiles.Items.BeginUpdate;
+  try
+    FFiles.Items.Clear;
+    for F in Outcome.Files do
+    begin
+      Item := FFiles.Items.Add;
+      Item.Caption := F.Target;
+      Item.SubItems.Add(F.FileName);
+      Item.SubItems.Add(FileStatusText(F.Status));
+      Item.SubItems.Add(F.Dir);
+      Item.Data := Pointer(Ord(F.Status));
+      Inc(Counts[F.Status]);
+    end;
+  finally
+    FFiles.Items.EndUpdate;
+  end;
+  Summary := '';
+  for Status := Low(TFileStatus) to High(TFileStatus) do
+    if Counts[Status] > 0 then
+      Summary := Summary + IfThen(Summary <> '', ', ', '') + Format('%d %s', [Counts[Status], FileStatusText(Status)]);
+  if Summary = '' then
+    Summary := 'no file';
+  FFilesSummary.Caption := Format('%d file(s): %s', [Length(Outcome.Files), Summary]);
+  FOpenFolder.Enabled := FFiles.Items.Count > 0;
+  if FFiles.Items.Count > 0 then
+    FFiles.Items[0].Selected := True;
+end;
+
+procedure TMainForm.FilesCustomDraw(Sender: TCustomListView; Item: TListItem; State: TCustomDrawState;
+  var DefaultDraw: Boolean);
+begin
+  case TFileStatus(Integer(Item.Data)) of
+    fsMissing, fsDiffers: Sender.Canvas.Font.Color := clRed;
+    fsEolOnly: Sender.Canvas.Font.Color := clMaroon;
+    fsWritten: Sender.Canvas.Font.Color := clGreen;
+    fsIdentical, fsUnchanged: Sender.Canvas.Font.Color := clGrayText;
+  end;
+end;
+
+procedure TMainForm.OpenFolderClick(Sender: TObject);
+var
+  Dir: string;
+begin
+  if FFiles.Selected = nil then
+    Exit;
+  Dir := FFiles.Selected.SubItems[2];
+  if (Dir <> '') and TDirectory.Exists(Dir) then
+    ShellExecute(Handle, 'open', PChar(Dir), nil, nil, SW_SHOWNORMAL)
+  else
+    ShowMessageText('The folder does not exist yet: ' + Dir);
 end;
 
 procedure TMainForm.ShowValidation;
 var
   Msg: TLogMessage;
 begin
+  ClearMark;
   if FSession.Validate(Msg) then
     ShowMessageText('The settings are valid.')
   else
-    ShowMessageText(MessageText(Msg));
+  begin
+    ShowMessageList([MessageText(Msg)], [Msg]);
+    MarkLocation(Msg);
+  end;
 end;
 
 procedure TMainForm.RefreshState;
@@ -1970,7 +2238,7 @@ begin
   TNewProjectForm.DebugShot(Self, FSession, Swagger, FileName);
 end;
 
-procedure TMainForm.DebugShot(const FileName: string; Page, Row: Integer);
+procedure TMainForm.DebugShot(const FileName: string; Page, Row: Integer; const Action: string);
 var
   Bitmap: TBitmap;
   Png: TPngImage;
@@ -1983,6 +2251,14 @@ begin
   begin
     FList.Items[Row].Selected := True;
     FList.Items[Row].Focused := True;
+  end;
+  // Action : "check" lance Verify ; "msg<N>" clique la ligne N des messages
+  if Action = 'check' then
+    CheckClick(nil)
+  else if Copy(Action, 1, 3) = 'msg' then
+  begin
+    FMessages.CaretPos := System.Types.Point(0, StrToIntDef(Copy(Action, 4, MaxInt), 0));
+    MessageClick(nil);
   end;
   Application.ProcessMessages;
   Bitmap := GetFormImage;
@@ -2045,27 +2321,54 @@ end;
 procedure TMainForm.RunProject(Mode: TProjectMode);
 var
   Outcome: TProjectResult;
-  Missing: TArray<string>;
-  Prefix: string;
   Key: string;
+  Lines: TList<string>;
+  Refs: TList<TLogMessage>;
+  Ref, Msg: TLogMessage;
 begin
   FlushEdit;
   if not EnsureSaved then
     Exit;
-  Prefix := '';
-  if CurrentTarget >= 0 then
-  begin
-    Missing := FSession.MissingKeys(CurrentTarget);
-    for Key in Missing do
-      Prefix := Prefix + 'warning: ticked but not in the swagger: ' + Key + sLineBreak;
-  end;
-  Screen.Cursor := crHourGlass;
+  ClearMark;
+  Lines := TList<string>.Create;
+  Refs := TList<TLogMessage>.Create;
   try
-    Outcome := FSession.Run(Mode);
+    if CurrentTarget >= 0 then
+      for Key in FSession.MissingKeys(CurrentTarget) do
+      begin
+        Lines.Add('warning: ticked but not in the swagger: ' + Key);
+        Ref := Default(TLogMessage);
+        Ref.Target := FSession.TargetName(CurrentTarget);
+        Ref.EndpointKey := Key;
+        Refs.Add(Ref);
+      end;
+    Screen.Cursor := crHourGlass;
+    try
+      Outcome := FSession.Run(Mode);
+    finally
+      Screen.Cursor := crDefault;
+    end;
+    ShowFiles(Outcome);
+    for Msg in Outcome.Messages do
+    begin
+      Lines.Add(MessageText(Msg));
+      Refs.Add(Msg);
+    end;
+    Lines.Add(Format('exit code %d', [Outcome.ExitCode]));
+    Refs.Add(Default(TLogMessage));
+    ShowMessageList(Lines.ToArray, Refs.ToArray);
+    for Msg in Outcome.Messages do
+      if Msg.Level = llError then
+      begin
+        MarkLocation(Msg);
+        Break;
+      end;
+    if Length(Outcome.Files) > 0 then
+      FBottom.ActivePage := FTabFiles;
   finally
-    Screen.Cursor := crDefault;
+    Refs.Free;
+    Lines.Free;
   end;
-  ShowMessageText(Prefix + ReportText(Outcome));
 end;
 
 procedure TMainForm.CheckClick(Sender: TObject);
