@@ -728,16 +728,20 @@ begin
   if (not FEditor.Loaded) or (Target < 0) or (Target >= TargetCount) then
     Exit;
   Known := (FNamesTarget = Target) and FNames.TryGetValue(Key, Names);
-  try
-    Method := FEditor.ReadField(fsEndpoint, Target, Key, ['method'], fkString);
-    Service := FEditor.ReadField(fsEndpoint, Target, Key, ['service'], fkString);
-  except
-    on EGeneratorError do
-    begin
-      Method := '';
-      Service := '';
+  // seule une entree de la liste explicite de la cible porte des champs : ailleurs la lecture leve une exception
+  Method := '';
+  Service := '';
+  if EndpointEditable(Target, Key) then
+    try
+      Method := FEditor.ReadField(fsEndpoint, Target, Key, ['method'], fkString);
+      Service := FEditor.ReadField(fsEndpoint, Target, Key, ['service'], fkString);
+    except
+      on EGeneratorError do
+      begin
+        Method := '';
+        Service := '';
+      end;
     end;
-  end;
   Explicit := Method <> '';
   if Method = '' then
     if Known then
