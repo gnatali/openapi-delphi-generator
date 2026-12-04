@@ -120,6 +120,11 @@ type
     /// l'endpoint Key, ou de tous ceux de la cible si Key est vide. Les valeurs existantes ne changent jamais.
     /// Rend le nombre de cles ajoutees ; les noms sont recalcules d'abord.</summary>
     function CompleteNames(Target: Integer; const Key: string = ''): Integer;
+    /// <summary>Noms du swagger proposes pour un champ (tags, operationId, schemas, parametres). Key = l'endpoint pour
+    /// gsEndpointParam (le corps s'y nomme Body) ; gsRestParam rend les noms de parametres de tous les endpoints.</summary>
+    function Suggestions(Kind: TGuiSuggest; const Key: string = ''): TArray<string>;
+    /// <summary>La section d'une cible (hors endpoint) porte au moins une valeur : sert a marquer son onglet.</summary>
+    function SectionHasValues(const Section: TGuiSection; Target: Integer): Boolean;
 
     /// <summary>Genere (pmGenerate) ou verifie (pmCheck) les cibles du fichier ENREGISTRE.</summary>
     function Run(Mode: TProjectMode): TProjectResult;
@@ -788,6 +793,59 @@ begin
         Inc(Result);
   end;
   InvalidateNames;
+end;
+
+function TGuiSession.SectionHasValues(const Section: TGuiSection; Target: Integer): Boolean;
+var
+  Field: TGuiField;
+  Name: string;
+begin
+  Result := False;
+  if (not FEditor.Loaded) or Section.ForEndpoint or (Target < 0) or (Target >= TargetCount) then
+    Exit;
+  if Length(Section.DynamicPath) > 0 then
+    Exit(Length(DynamicNames(Section, Target)) > 0);
+  for Field in Section.Fields do
+  begin
+    Name := GetField(Field, Target, '', '');
+    if Name <> '' then
+      Exit(True);
+  end;
+end;
+
+function TGuiSession.Suggestions(Kind: TGuiSuggest; const Key: string): TArray<string>;
+var
+  List: TList<string>;
+  Info: TEndpointInfo;
+  Name: string;
+begin
+  List := TList<string>.Create;
+  try
+    case Kind of
+      gsTag:
+        for Name in Tags do
+          if Name <> '' then
+            List.Add(Name);
+      gsOperationId:
+        for Info in FSwaggerEndpoints do
+          if (Info.OperationId <> '') and not List.Contains(Info.OperationId) then
+            List.Add(Info.OperationId);
+      gsSchema:
+        List.AddRange(FSchemas);
+      gsRestParam:
+        for Info in FSwaggerEndpoints do
+          for Name in Info.Params do
+            if (Name <> 'Body') and not List.Contains(Name) then
+              List.Add(Name);
+      gsEndpointParam:
+        for Info in FSwaggerEndpoints do
+          if Info.Key = Key then
+            List.AddRange(Info.Params);
+    end;
+    Result := List.ToArray;
+  finally
+    List.Free;
+  end;
 end;
 
 function TGuiSession.EndpointEditable(Target: Integer; const Key: string): Boolean;

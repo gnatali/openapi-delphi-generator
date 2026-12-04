@@ -14,6 +14,9 @@ uses
   OpenApiGen.SettingsEditor;
 
 type
+  /// <summary>D'ou viennent les valeurs proposees pour un champ (noms lus dans le swagger).</summary>
+  TGuiSuggest = (gsNone, gsTag, gsOperationId, gsSchema, gsRestParam, gsEndpointParam);
+
   TGuiField = record
     Caption: string;
     Scope: TFieldScope;
@@ -25,6 +28,12 @@ type
     Choices: TArray<string>;
     /// <summary>Exemple : indice affiche dans le champ vide, et valeur d'essai des tests.</summary>
     Example: string;
+    /// <summary>Explication courte, en info-bulle du champ.</summary>
+    Hint: string;
+    /// <summary>Titres des deux colonnes de la grille (tables et tableaux de paires).</summary>
+    Col1, Col2: string;
+    /// <summary>Noms du swagger proposes pour ce champ.</summary>
+    Suggest: TGuiSuggest;
   end;
 
   TGuiSection = record
@@ -35,6 +44,10 @@ type
     DynamicPath: TArray<string>;
     DynamicCaption: string;
     DynamicExample: string;
+    /// <summary>Phrase d'explication affichee en haut de l'onglet.</summary>
+    Help: string;
+    /// <summary>Section rarement utile : regroupee sous l'onglet Advanced.</summary>
+    Advanced: Boolean;
     Fields: TArray<TGuiField>;
   end;
 
@@ -75,6 +88,105 @@ begin
   SetLength(Result, Length(Items));
   for I := 0 to High(Items) do
     Result[I] := Items[I];
+end;
+
+function PathKey(const Field: TGuiField): string;
+var
+  Part: string;
+begin
+  Result := '';
+  for Part in Field.Path do
+    if Result = '' then
+      Result := Part
+    else
+      Result := Result + '.' + Part;
+end;
+
+procedure Describe(var Field: TGuiField; const Hint, Col1, Col2: string; Suggest: TGuiSuggest);
+begin
+  Field.Hint := Hint;
+  Field.Col1 := Col1;
+  Field.Col2 := Col2;
+  Field.Suggest := Suggest;
+end;
+
+// Textes d'aide et propositions du swagger, par chemin de champ (la structure des champs reste dans GuiSections)
+procedure Annotate(var List: TArray<TGuiSection>);
+var
+  S, F: Integer;
+  Key: string;
+begin
+  for S := 0 to High(List) do
+  begin
+    if List[S].Caption = 'Client' then
+      List[S].Advanced := True
+    else if List[S].Caption = 'CheckError' then
+      List[S].Advanced := True
+    else if List[S].Caption = 'Test project' then
+      List[S].Advanced := True;
+    if List[S].Caption = 'General' then
+      List[S].Help := 'Where the swagger is, where the files are written and how the generated units are named. ' +
+        'Paths are relative to the settings file.'
+    else if List[S].Caption = 'Units and types' then
+      List[S].Help := 'Units added to the uses clauses of the generated units, and the types you declare yourself.'
+    else if List[S].Caption = 'Names' then
+      List[S].Help := 'Force a Delphi name for a swagger name (the left column), for the whole target. A name chosen for ' +
+        'one endpoint only is set in the Endpoints tab. Use Add to pick a name found in the swagger.'
+    else if List[S].Caption = 'Responses' then
+      List[S].Help := 'Adapt the responses of the swagger with fragment files (OpenAPI 3 only) and replace schemas ' +
+        'by hand-written ones.'
+    else if List[S].Caption = 'Client' then
+      List[S].Help := 'A configuration class of your own for the client: its constructor parameters and how the ' +
+        'class is built. Leave empty to get the generated configuration class.'
+    else if List[S].Caption = 'CheckError' then
+      List[S].Help := 'Per service, the exception raised on an HTTP error and the messages by status code.'
+    else if List[S].Caption = 'Test project' then
+      List[S].Help := 'A small VCL project that calls every endpoint with values you type. Only the call table is ' +
+        'regenerated; the project files are never overwritten.'
+    else if List[S].Caption = 'Endpoint' then
+      List[S].Help := '';
+    for F := 0 to High(List[S].Fields) do
+    begin
+      Key := PathKey(List[S].Fields[F]);
+      if List[S].ForEndpoint then
+        Key := 'endpoint.' + Key;
+      if Key = 'swagger' then
+        Describe(List[S].Fields[F], 'Swagger or OpenAPI file, relative to the settings file', '', '', gsNone)
+      else if Key = 'maxUrlLength' then
+        Describe(List[S].Fields[F], 'Longest URL before a split request is cut into batches (256 to 65535)', '', '', gsNone)
+      else if Key = 'keyTypes' then
+        Describe(List[S].Fields[F], 'Key type of a dictionary: String or Integer', 'Schema.property', 'Type', gsNone)
+      else if Key = 'names.service' then
+        Describe(List[S].Fields[F], 'Swagger tag and the service name it becomes', 'Swagger tag', 'Delphi name', gsTag)
+      else if Key = 'names.method' then
+        Describe(List[S].Fields[F], 'operationId and the method name it becomes', 'operationId', 'Delphi name', gsOperationId)
+      else if Key = 'names.param' then
+        Describe(List[S].Fields[F], 'REST parameter name and the Delphi name it becomes', 'REST name', 'Delphi name', gsRestParam)
+      else if Key = 'names.schema' then
+        Describe(List[S].Fields[F], 'Swagger schema and the complete Delphi class name (TAnimal)', 'Schema', 'Delphi name', gsSchema)
+      else if Key = 'interfaceGuids' then
+        Describe(List[S].Fields[F], 'GUID of each generated interface, by interface name', 'Interface', 'GUID', gsNone)
+      else if Key = 'schemaReplacements' then
+        Describe(List[S].Fields[F], 'Schemas that you declare yourself instead of generating them', '', '', gsSchema)
+      else if Key = 'clientConfig.constructorParams' then
+        Describe(List[S].Fields[F], 'Parameters of the client constructor', 'Name', 'Type', gsNone)
+      else if Key = 'clientConfig.args' then
+        Describe(List[S].Fields[F], 'Arguments given to the configuration constructor: a parameter or a Pascal literal',
+          'param or literal', 'Value', gsNone)
+      else if Key = 'checkError.*.statuses' then
+        Describe(List[S].Fields[F], 'Message by HTTP status code', 'Status', 'Message', gsNone)
+      else if Key = 'endpoint.service' then
+        Describe(List[S].Fields[F], 'Service of this endpoint (tag modes only). Empty = the default shown in grey', '', '', gsNone)
+      else if Key = 'endpoint.method' then
+        Describe(List[S].Fields[F], 'Delphi method name. Empty = the default shown in grey', '', '', gsNone)
+      else if Key = 'endpoint.params' then
+        Describe(List[S].Fields[F], 'Delphi name of each parameter of this endpoint (the body is Body)', 'REST name', 'Delphi name', gsEndpointParam)
+      else if Key = 'endpoint.response.schema' then
+        Describe(List[S].Fields[F], 'Schema of the response, taken from a response fragment', '', '', gsSchema)
+      else if Key = 'endpoint.urlSplit.param' then
+        Describe(List[S].Fields[F], 'The array query parameter to split into several requests', '', '', gsEndpointParam);
+    end;
+  end;
 end;
 
 function GuiSections: TArray<TGuiSection>;
@@ -176,6 +288,7 @@ begin
     Field('Split ignored statuses', fsEndpoint, ['urlSplit', 'ignoreStatus'], fkIntList, '404', [], [])]);
   Add;
 
+  Annotate(List);
   Result := List;
 end;
 

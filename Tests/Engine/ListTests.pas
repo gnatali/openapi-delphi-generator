@@ -11,6 +11,7 @@ implementation
 
 uses
   System.SysUtils, System.Classes, System.IOUtils,
+  OpenApiGui.Sections,
   OpenApiGui.Session,
   TestSupport;
 
@@ -169,8 +170,53 @@ begin
   end;
 end;
 
+procedure TestSuggestions;
+var
+  Dir: string;
+  Session: TGuiSession;
+  Sections: TArray<TGuiSection>;
+  Section: TGuiSection;
+  Msg: string;
+begin
+  Session := NewSession(Target('A', 'out', '[{''key'':''GET /orders/{order_id}''}]'), Dir);
+  try
+    Check(Length(Session.Suggestions(gsTag)) = 2, 'propositions : les tags');
+    Check((Length(Session.Suggestions(gsOperationId)) = 3) and Contains(Session.Suggestions(gsOperationId), 'create_pet'),
+      'propositions : les operationId');
+    Check(Contains(Session.Suggestions(gsSchema), 'Pet'), 'propositions : les schemas');
+    Check((Length(Session.Suggestions(gsRestParam)) = 2) and not Contains(Session.Suggestions(gsRestParam), 'Body'),
+      'propositions : les parametres REST, sans le corps');
+    Check(Contains(Session.Suggestions(gsEndpointParam, 'POST /pets'), 'Body') and
+      (Length(Session.Suggestions(gsEndpointParam, 'POST /pets')) = 1), 'propositions : les parametres d''un endpoint, corps compris');
+    Check(Length(Session.Suggestions(gsEndpointParam, 'GET /nothing')) = 0, 'propositions : endpoint inconnu');
+
+    // marqueur d'onglet : une section porte des valeurs quand un de ses champs est renseigne
+    Sections := GuiSections;
+    for Section in Sections do
+      if Section.Caption = 'Names' then
+      begin
+        Check(Session.SectionHasValues(Section, 0), 'section : Names porte les GUID des interfaces');
+        Check(Session.SetField(Section.Fields[0], 0, '', '', 'Orders=Commandes', Msg), 'section : ecrire un nom de service');
+      end
+      else if Section.Caption = 'Responses' then
+        Check(not Session.SectionHasValues(Section, 0), 'section : Responses est vide')
+      else if Section.Caption = 'CheckError' then
+        Check(not Session.SectionHasValues(Section, 0), 'section : CheckError sans service est vide');
+    for Section in Sections do
+      if Section.Caption = 'CheckError' then
+      begin
+        Check(Session.AddDynamic(Section, 0, 'Orders', Msg) and Session.SectionHasValues(Section, 0),
+          'section : CheckError avec un service porte des valeurs');
+      end;
+  finally
+    Session.Free;
+    TDirectory.Delete(Dir, True);
+  end;
+end;
+
 procedure RunListTests;
 begin
+  TestSuggestions;
   TestSwaggerFacts;
   TestBulkCheck;
   TestNames;

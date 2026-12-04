@@ -16,9 +16,10 @@ uses
   Winapi.Windows, Winapi.Messages,
   System.SysUtils, System.Classes, System.UITypes,
   System.Generics.Collections,
-  Vcl.Graphics, Vcl.Forms, Vcl.Controls, Vcl.StdCtrls, Vcl.ExtCtrls, Vcl.ComCtrls, Vcl.Dialogs, Vcl.Menus,
+  Vcl.Graphics, Vcl.Forms, Vcl.Controls, Vcl.StdCtrls, Vcl.ExtCtrls, Vcl.ComCtrls, Vcl.Dialogs, Vcl.Menus, Vcl.Grids,
   OpenApiGen.Project,
   OpenApiGen.SettingsEditor,
+  OpenApiGui.Grids,
   OpenApiGui.Sections,
   OpenApiGui.Session;
 
@@ -39,6 +40,12 @@ type
     FSections: TArray<TGuiSection>;
     FBindings: TArray<TFieldBinding>;
     FDynCombos: TArray<TComboBox>;
+    FSectionTabs: TArray<TTabSheet>;
+    FAdvancedTab: TTabSheet;
+    FAdvancedPages: TPageControl;
+    FGridMenu: TPopupMenu;
+    FGridTimer: TTimer;
+    FPendingBinding: Integer;
     FDetailPanel: TPanel;
     FDetailSplitter: TSplitter;
     FEndpointHint: TLabel;
@@ -72,6 +79,15 @@ type
     procedure BuildSection(Index: Integer; Parent: TWinControl);
     procedure AddFieldRow(SectionIndex, FieldIndex: Integer; Box: TWinControl; var Y: Integer);
     procedure FieldCommit(Sender: TObject);
+    procedure GridResize(Sender: TObject);
+    procedure GridEdited(Sender: TObject; ACol, ARow: Integer; const Value: string);
+    procedure GridTimerTick(Sender: TObject);
+    procedure AddRowClick(Sender: TObject);
+    procedure SuggestClick(Sender: TObject);
+    procedure RemoveRowClick(Sender: TObject);
+    procedure AddNamedRow(BindingIndex: Integer; const Name: string);
+    procedure RefreshHints;
+    procedure RefreshTabMarks;
     procedure FlushEdit;
     procedure DynamicChange(Sender: TObject);
     procedure DynamicAdd(Sender: TObject);
@@ -154,7 +170,7 @@ var
 implementation
 
 uses
-  Winapi.ShellAPI, System.IOUtils,
+  Winapi.ShellAPI, System.IOUtils, System.Types, System.StrUtils,
 {$IFDEF DEBUG}
   Vcl.Imaging.pngimage,
 {$ENDIF}
@@ -166,6 +182,10 @@ uses
 const
   AppTitle = 'OpenApiDelphiGenGui';
 
+type
+  // acces a OnResize, protege dans TStringGrid
+  TGridAccess = class(TStringGrid);
+
 { TMainForm }
 
 constructor TMainForm.Create(AOwner: TComponent);
@@ -173,6 +193,7 @@ begin
   inherited CreateNew(AOwner);
   FSession := TGuiSession.Create;
   FTagOfKey := TDictionary<string, string>.Create;
+  FPendingBinding := -1;
   Caption := AppTitle;
   Position := poScreenCenter;
   Width := 1000;
@@ -256,14 +277,36 @@ begin
   // un onglet par section de la cible, entre les endpoints et le JSON
   FSections := GuiSections;
   SetLength(FDynCombos, Length(FSections));
+  SetLength(FSectionTabs, Length(FSections));
   for I := 0 to High(FSections) do
     if not FSections[I].ForEndpoint then
     begin
       Tab := TTabSheet.Create(Self);
-      Tab.PageControl := FPages;
+      if FSections[I].Advanced then
+      begin
+        // les sections rarement utiles sont regroupees sous un onglet Advanced
+        if FAdvancedTab = nil then
+        begin
+          FAdvancedTab := TTabSheet.Create(Self);
+          FAdvancedTab.PageControl := FPages;
+          FAdvancedTab.Caption := 'Advanced';
+          FAdvancedPages := TPageControl.Create(Self);
+          FAdvancedPages.Parent := FAdvancedTab;
+          FAdvancedPages.Align := alClient;
+        end;
+        Tab.PageControl := FAdvancedPages;
+      end
+      else
+        Tab.PageControl := FPages;
       Tab.Caption := FSections[I].Caption;
+      FSectionTabs[I] := Tab;
       BuildSection(I, Tab);
     end;
+  FGridMenu := TPopupMenu.Create(Self);
+  FGridTimer := TTimer.Create(Self);
+  FGridTimer.Enabled := False;
+  FGridTimer.Interval := 900;
+  FGridTimer.OnTimer := GridTimerTick;
 
   FTabJson := TTabSheet.Create(Self);
   FTabJson.PageControl := FPages;
@@ -416,9 +459,6 @@ begin
   case Field.Kind of
     fkList: Result := 'One per line';
     fkIntList: Result := 'Integers, one per line';
-    fkTable: Result := 'name=value, one per line';
-    fkPairArray: Result := Field.Aux[0] + '=' + Field.Aux[1] + ', one per line';
-    fkKeyedArray: Result := Field.Aux[0] + '=x or ' + Field.Aux[1] + '=x, one per line';
   else
     Result := '';
   end;
@@ -426,14 +466,50 @@ begin
     Result := Result + ' (e.g. ' + Field.Example + ')';
 end;
 
+function IsGrid(Kind: TFieldKind): Boolean;
+begin
+  Result := Kind in [fkTable, fkPairArray, fkKeyedArray];
+end;
+
 function IsMultiLine(Kind: TFieldKind): Boolean;
 begin
   Result := Kind in [fkList, fkIntList, fkTable, fkPairArray, fkKeyedArray];
 end;
 
+function GridRows(Grid: TStringGrid): TArray<TGridRow>;
+var
+  I: Integer;
+begin
+  SetLength(Result, Grid.RowCount - 1);
+  for I := 1 to Grid.RowCount - 1 do
+  begin
+    Result[I - 1].Name := Grid.Cells[0, I];
+    Result[I - 1].Value := Grid.Cells[1, I];
+  end;
+end;
+
+procedure SetGridRows(Grid: TStringGrid; const Rows: TArray<TGridRow>);
+var
+  I: Integer;
+begin
+  Grid.RowCount := Length(Rows) + 2;
+  for I := 1 to Grid.RowCount - 1 do
+  begin
+    Grid.Cells[0, I] := '';
+    Grid.Cells[1, I] := '';
+  end;
+  for I := 0 to High(Rows) do
+  begin
+    Grid.Cells[0, I + 1] := Rows[I].Name;
+    Grid.Cells[1, I + 1] := Rows[I].Value;
+  end;
+end;
+
 function ControlValue(Control: TWinControl): string;
 begin
-  if Control is TMemo then
+  if Control is TStringGrid then
+    Result := RowsToText(GridRows(TStringGrid(Control)))
+  else if Control is TMemo then
     Result := TrimRight(TMemo(Control).Text)
   else if Control is TComboBox then
     Result := TComboBox(Control).Text
@@ -446,11 +522,18 @@ var
   Combo: TComboBox;
   Index: Integer;
 begin
-  if Control is TMemo then
+  if Control is TStringGrid then
+    SetGridRows(TStringGrid(Control), TextToRows(Value))
+  else if Control is TMemo then
     TMemo(Control).Text := Value
   else if Control is TComboBox then
   begin
     Combo := TComboBox(Control);
+    if Combo.Style = csDropDown then
+    begin
+      Combo.Text := Value;
+      Exit;
+    end;
     Index := Combo.Items.IndexOf(Value);
     if Index < 0 then
       Index := Combo.Items.Add(Value);
@@ -470,6 +553,9 @@ var
   Combo: TComboBox;
   Memo: TMemo;
   Edit: TEdit;
+  Grid: TStringGrid;
+  Side: TPanel;
+  Button: TButton;
   Choice: string;
   Binding: TFieldBinding;
 begin
@@ -478,7 +564,9 @@ begin
   Row.Parent := Box;
   Row.BevelOuter := bvNone;
   Row.ShowCaption := False;
-  if IsMultiLine(Field.Kind) then
+  if IsGrid(Field.Kind) then
+    Row.Height := 120
+  else if IsMultiLine(Field.Kind) then
     Row.Height := 62
   else
     Row.Height := 28;
@@ -491,15 +579,28 @@ begin
   Caption.AutoSize := False;
   Caption.SetBounds(8, 6, 176, 15);
   Caption.Caption := Field.Caption;
+  if Field.Hint <> '' then
+  begin
+    Caption.Hint := Field.Hint;
+    Caption.ShowHint := True;
+  end;
   if IsMultiLine(Field.Kind) then
   begin
     Hint := TLabel.Create(Self);
     Hint.Parent := Row;
     Hint.AutoSize := False;
     Hint.WordWrap := True;
-    Hint.SetBounds(8, 22, 176, 38);
     Hint.Font.Color := clGrayText;
-    Hint.Caption := FieldHint(Field);
+    if IsGrid(Field.Kind) then
+    begin
+      Hint.SetBounds(8, 22, 176, 90);
+      Hint.Caption := Field.Hint;
+    end
+    else
+    begin
+      Hint.SetBounds(8, 22, 176, 38);
+      Hint.Caption := FieldHint(Field);
+    end;
   end;
 
   if Length(Field.Choices) > 0 then
@@ -513,6 +614,30 @@ begin
     Combo.OnChange := FieldCommit;
     Control := Combo;
   end
+  else if IsGrid(Field.Kind) then
+  begin
+    Grid := TStringGrid.Create(Self);
+    Grid.Parent := Row;
+    Grid.ColCount := 2;
+    Grid.RowCount := 2;
+    Grid.FixedRows := 1;
+    Grid.FixedCols := 0;
+    Grid.DefaultRowHeight := 21;
+    Grid.ScrollBars := ssVertical;
+    Grid.Options := [goFixedVertLine, goFixedHorzLine, goVertLine, goHorzLine, goColSizing, goEditing, goTabs];
+    if Field.Col1 <> '' then
+      Grid.Cells[0, 0] := Field.Col1
+    else
+      Grid.Cells[0, 0] := 'Name';
+    if Field.Col2 <> '' then
+      Grid.Cells[1, 0] := Field.Col2
+    else
+      Grid.Cells[1, 0] := 'Value';
+    TGridAccess(Grid).OnResize := GridResize;
+    Grid.OnExit := FieldCommit;
+    Grid.OnSetEditText := GridEdited;
+    Control := Grid;
+  end
   else if IsMultiLine(Field.Kind) then
   begin
     Memo := TMemo.Create(Self);
@@ -521,6 +646,17 @@ begin
     Memo.WordWrap := False;
     Memo.OnExit := FieldCommit;
     Control := Memo;
+  end
+  else if Field.Suggest <> gsNone then
+  begin
+    // texte libre avec les noms du swagger en liste (rempli par RefreshHints)
+    Combo := TComboBox.Create(Self);
+    Combo.Parent := Row;
+    Combo.Style := csDropDown;
+    Combo.TextHint := Field.Example;
+    Combo.OnExit := FieldCommit;
+    Combo.OnSelect := FieldCommit;
+    Control := Combo;
   end
   else
   begin
@@ -534,6 +670,37 @@ begin
   Control.AlignWithMargins := True;
   Control.Margins.SetBounds(190, 2, 8, 2);
   Control.Tag := Length(FBindings);
+  if Field.Hint <> '' then
+  begin
+    Control.Hint := Field.Hint;
+    Control.ShowHint := True;
+  end;
+  // boutons a droite d'une grille, ou « Add » (noms du swagger) d'une liste de noms
+  if IsGrid(Field.Kind) or (IsMultiLine(Field.Kind) and (Field.Suggest <> gsNone)) then
+  begin
+    Side := TPanel.Create(Self);
+    Side.Parent := Row;
+    Side.Align := alRight;
+    Side.Width := 96;
+    Side.BevelOuter := bvNone;
+    Side.ShowCaption := False;
+    Button := TButton.Create(Self);
+    Button.Parent := Side;
+    Button.SetBounds(4, 2, 88, 25);
+    Button.Caption := 'Add...';
+    Button.Tag := Length(FBindings);
+    Button.OnClick := AddRowClick;
+    if IsGrid(Field.Kind) then
+    begin
+      Button := TButton.Create(Self);
+      Button.Parent := Side;
+      Button.SetBounds(4, 32, 88, 25);
+      Button.Caption := 'Remove row';
+      Button.Tag := Length(FBindings);
+      Button.OnClick := RemoveRowClick;
+    end;
+    Control.Margins.Right := 2;
+  end;
 
   Binding := Default(TFieldBinding);
   Binding.Section := SectionIndex;
@@ -555,6 +722,19 @@ var
   Y, I: Integer;
 begin
   Section := FSections[Index];
+  if Section.Help <> '' then
+  begin
+    Caption := TLabel.Create(Self);
+    Caption.Parent := Parent;
+    Caption.Align := alTop;
+    Caption.AlignWithMargins := True;
+    Caption.Margins.SetBounds(8, 6, 8, 4);
+    Caption.AutoSize := False;
+    Caption.Height := 34;
+    Caption.WordWrap := True;
+    Caption.Font.Color := clGrayText;
+    Caption.Caption := Section.Help;
+  end;
   if Length(Section.DynamicPath) > 0 then
   begin
     Panel := TPanel.Create(Self);
@@ -655,13 +835,22 @@ begin
   end;
 end;
 
+function HasFocusInside(Form: TForm; Control: TWinControl): Boolean;
+var
+  Active: TWinControl;
+begin
+  Active := Form.ActiveControl;
+  while (Active <> nil) and (Active <> Control) do
+    Active := Active.Parent;
+  Result := Active = Control;
+end;
+
 procedure TMainForm.RefreshFields;
 var
   I: Integer;
   Enabled: Boolean;
   Key, Dyn, Value: string;
-  Key2, Hint: string;
-  Field: TGuiField;
+  Key2: string;
 begin
   FUpdating := True;
   try
@@ -678,23 +867,13 @@ begin
             Value := '';
         end;
       FBindings[I].Row.Enabled := Enabled;
-      SetControlValue(FBindings[I].Control, Value);
-      FBindings[I].Last := ControlValue(FBindings[I].Control);
-      // champ de l'endpoint non rempli : le nom par defaut calcule est affiche en grise
-      Field := FSections[FBindings[I].Section].Fields[FBindings[I].FieldIndex];
-      if (FBindings[I].Control is TEdit) and (Field.Scope = fsEndpoint) and (Length(Field.Path) = 1) and
-        ((Field.Path[0] = 'service') or (Field.Path[0] = 'method')) then
-      begin
-        Hint := '';
-        if Enabled then
-          Hint := FSession.DefaultOf(CurrentTarget, Key, Field.Path[0]);
-        if Hint = '' then
-          Hint := Field.Example
-        else
-          Hint := Hint + '  (default)';
-        TEdit(FBindings[I].Control).TextHint := Hint;
-      end;
+      // un champ en cours de saisie n'est pas reecrit (le texte tape n'est peut-etre pas encore dans la session)
+      if (ControlValue(FBindings[I].Control) <> Value) and not HasFocusInside(Self, FBindings[I].Control) then
+        SetControlValue(FBindings[I].Control, Value);
+      FBindings[I].Last := Value;
     end;
+    RefreshHints;
+    RefreshTabMarks;
     Key2 := SelectedKey;
     if (not FSession.Loaded) or (CurrentTarget < 0) then
       FEndpointHint.Caption := ''
@@ -708,6 +887,254 @@ begin
   finally
     FUpdating := False;
   end;
+end;
+
+// Indications des champs qui dependent du swagger : noms proposes en liste, nom par defaut en grise
+procedure TMainForm.RefreshHints;
+var
+  I: Integer;
+  Enabled: Boolean;
+  Key, Dyn, Hint, Keep: string;
+  Field: TGuiField;
+  Combo: TComboBox;
+  Name: string;
+  WasUpdating: Boolean;
+begin
+  WasUpdating := FUpdating;
+  FUpdating := True;
+  try
+    for I := 0 to High(FBindings) do
+    begin
+      ContextOf(FBindings[I].Section, Enabled, Key, Dyn);
+      Field := FSections[FBindings[I].Section].Fields[FBindings[I].FieldIndex];
+      if (FBindings[I].Control is TComboBox) and (TComboBox(FBindings[I].Control).Style = csDropDown) then
+      begin
+        Combo := TComboBox(FBindings[I].Control);
+        Keep := Combo.Text;
+        Combo.Items.BeginUpdate;
+        try
+          Combo.Items.Clear;
+          if Enabled then
+            for Name in FSession.Suggestions(Field.Suggest, Key) do
+              Combo.Items.Add(Name);
+        finally
+          Combo.Items.EndUpdate;
+        end;
+        Combo.Text := Keep;
+      end
+      else if (FBindings[I].Control is TEdit) and (Field.Scope = fsEndpoint) and (Length(Field.Path) = 1) and
+        ((Field.Path[0] = 'service') or (Field.Path[0] = 'method')) then
+      begin
+        // champ de l'endpoint non rempli : le nom par defaut calcule est affiche en grise
+        Hint := '';
+        if Enabled then
+          Hint := FSession.DefaultOf(CurrentTarget, Key, Field.Path[0]);
+        if Hint = '' then
+          Hint := Field.Example
+        else
+          Hint := Hint + '  (default)';
+        TEdit(FBindings[I].Control).TextHint := Hint;
+      end;
+    end;
+  finally
+    FUpdating := WasUpdating;
+  end;
+end;
+
+// Un onglet dont la section porte des valeurs est marque d'un point ; Advanced l'est si une de ses sections l'est
+procedure TMainForm.RefreshTabMarks;
+var
+  I: Integer;
+  Has, AnyAdvanced: Boolean;
+begin
+  AnyAdvanced := False;
+  for I := 0 to High(FSections) do
+    if FSectionTabs[I] <> nil then
+    begin
+      Has := FSession.Loaded and (CurrentTarget >= 0) and FSession.SectionHasValues(FSections[I], CurrentTarget);
+      if Has then
+        FSectionTabs[I].Caption := FSections[I].Caption + ' ' + Char($2022)
+      else
+        FSectionTabs[I].Caption := FSections[I].Caption;
+      if Has and FSections[I].Advanced then
+        AnyAdvanced := True;
+    end;
+  if FAdvancedTab <> nil then
+    if AnyAdvanced then
+      FAdvancedTab.Caption := 'Advanced ' + Char($2022)
+    else
+      FAdvancedTab.Caption := 'Advanced';
+end;
+
+procedure TMainForm.GridResize(Sender: TObject);
+var
+  Grid: TStringGrid;
+begin
+  Grid := Sender as TStringGrid;
+  Grid.ColWidths[0] := Grid.ClientWidth * 2 div 5;
+  Grid.ColWidths[1] := Grid.ClientWidth - Grid.ColWidths[0] - 1;
+end;
+
+// Une cellule change : la valeur est enregistree apres une courte pause (ou a la sortie de la grille)
+procedure TMainForm.GridEdited(Sender: TObject; ACol, ARow: Integer; const Value: string);
+begin
+  if FUpdating then
+    Exit;
+  FPendingBinding := (Sender as TWinControl).Tag;
+  FGridTimer.Enabled := False;
+  FGridTimer.Enabled := True;
+end;
+
+procedure TMainForm.GridTimerTick(Sender: TObject);
+begin
+  FGridTimer.Enabled := False;
+  if (FPendingBinding >= 0) and (FPendingBinding <= High(FBindings)) then
+    FieldCommit(FBindings[FPendingBinding].Control);
+end;
+
+procedure TMainForm.AddNamedRow(BindingIndex: Integer; const Name: string);
+var
+  Binding: TFieldBinding;
+  Field: TGuiField;
+  Grid: TStringGrid;
+  Memo: TMemo;
+  Row: TGridRow;
+  R: Integer;
+begin
+  Binding := FBindings[BindingIndex];
+  Field := FSections[Binding.Section].Fields[Binding.FieldIndex];
+  if Binding.Control is TMemo then
+  begin
+    Memo := TMemo(Binding.Control);
+    if Name <> '' then
+    begin
+      Memo.Lines.Add(Name);
+      FieldCommit(Memo);
+    end;
+    Memo.SetFocus;
+    Exit;
+  end;
+  Grid := Binding.Control as TStringGrid;
+  R := Grid.RowCount - 1;
+  if (Grid.Cells[0, R] <> '') or (Grid.Cells[1, R] <> '') then
+  begin
+    Grid.RowCount := Grid.RowCount + 1;
+    R := Grid.RowCount - 1;
+    Grid.Cells[0, R] := '';
+    Grid.Cells[1, R] := '';
+  end;
+  Grid.Cells[0, R] := Name;
+  // parametre d'un endpoint : le nom Delphi par defaut est propose comme valeur
+  if (Name <> '') and (Field.Suggest = gsEndpointParam) then
+    for Row in TextToRows(FSession.DefaultParams(CurrentTarget, SelectedKey)) do
+      if Row.Name = Name then
+        Grid.Cells[1, R] := Row.Value;
+  Grid.Row := R;
+  if Name = '' then
+    Grid.Col := 0
+  else
+    Grid.Col := 1;
+  Grid.SetFocus;
+  Grid.EditorMode := True;
+end;
+
+procedure TMainForm.AddRowClick(Sender: TObject);
+var
+  Index: Integer;
+  Binding: TFieldBinding;
+  Field: TGuiField;
+  Enabled: Boolean;
+  Key, Dyn, Name: string;
+  Names: TArray<string>;
+  Rows: TArray<TGridRow>;
+  Item: TMenuItem;
+  Button: TButton;
+  Point: TPoint;
+  Count: Integer;
+begin
+  Index := (Sender as TButton).Tag;
+  Binding := FBindings[Index];
+  Field := FSections[Binding.Section].Fields[Binding.FieldIndex];
+  ContextOf(Binding.Section, Enabled, Key, Dyn);
+  if (not Enabled) or (CurrentTarget < 0) then
+    Exit;
+  if Field.Suggest = gsNone then
+  begin
+    AddNamedRow(Index, '');
+    Exit;
+  end;
+  if Binding.Control is TStringGrid then
+    Rows := GridRows(TStringGrid(Binding.Control))
+  else
+    Rows := TextToRows(TMemo(Binding.Control).Text);
+  Names := RemainingNames(FSession.Suggestions(Field.Suggest, Key), Rows);
+  if (Length(Names) = 0) and (Binding.Control is TMemo) then
+  begin
+    ShowMessageText('Every name found in the swagger is already in the list.');
+    Exit;
+  end;
+  FGridMenu.Items.Clear;
+  Count := 0;
+  for Name in Names do
+  begin
+    Item := TMenuItem.Create(FGridMenu);
+    Item.Caption := Name.Replace('&', '&&');
+    Item.Hint := Name;
+    Item.Tag := Index;
+    Item.OnClick := SuggestClick;
+    FGridMenu.Items.Add(Item);
+    Inc(Count);
+    if Count >= 60 then
+      Break;
+  end;
+  if Binding.Control is TStringGrid then
+  begin
+    if Count > 0 then
+    begin
+      Item := TMenuItem.Create(FGridMenu);
+      Item.Caption := '-';
+      FGridMenu.Items.Add(Item);
+    end;
+    Item := TMenuItem.Create(FGridMenu);
+    Item.Caption := 'Other name...';
+    Item.Hint := '';
+    Item.Tag := Index;
+    Item.OnClick := SuggestClick;
+    FGridMenu.Items.Add(Item);
+  end;
+  Button := Sender as TButton;
+  Point := Button.ClientToScreen(System.Types.Point(0, Button.Height));
+  FGridMenu.Popup(Point.X, Point.Y);
+end;
+
+procedure TMainForm.SuggestClick(Sender: TObject);
+begin
+  AddNamedRow((Sender as TMenuItem).Tag, (Sender as TMenuItem).Hint);
+end;
+
+procedure TMainForm.RemoveRowClick(Sender: TObject);
+var
+  Grid: TStringGrid;
+  R: Integer;
+begin
+  Grid := FBindings[(Sender as TButton).Tag].Control as TStringGrid;
+  R := Grid.Row;
+  if R < 1 then
+    Exit;
+  while R < Grid.RowCount - 1 do
+  begin
+    Grid.Cells[0, R] := Grid.Cells[0, R + 1];
+    Grid.Cells[1, R] := Grid.Cells[1, R + 1];
+    Inc(R);
+  end;
+  if Grid.RowCount > 2 then
+    Grid.RowCount := Grid.RowCount - 1
+  else
+  begin
+    Grid.Cells[0, 1] := '';
+    Grid.Cells[1, 1] := '';
+  end;
+  FieldCommit(Grid);
 end;
 
 procedure TMainForm.RefreshTargetNames;
@@ -748,6 +1175,7 @@ begin
   end;
   FBindings[(Sender as TWinControl).Tag].Last := Value;
   FJson.Text := FSession.Text;
+  RefreshTabMarks;
   if Field.Scope = fsRoot then
     RefreshList
   else
@@ -764,8 +1192,9 @@ procedure TMainForm.FlushEdit;
 var
   I: Integer;
 begin
+  FGridTimer.Enabled := False;
   for I := 0 to High(FBindings) do
-    if FBindings[I].Control = ActiveControl then
+    if HasFocusInside(Self, FBindings[I].Control) then
     begin
       FieldCommit(FBindings[I].Control);
       Break;
@@ -1084,7 +1513,7 @@ begin
   if not FSession.NamesFresh(CurrentTarget) then
     FSession.RefreshNames(CurrentTarget);
   RefreshNameColumn;
-  RefreshFields;
+  RefreshHints;
 end;
 
 function TMainForm.SelectedTag: string;

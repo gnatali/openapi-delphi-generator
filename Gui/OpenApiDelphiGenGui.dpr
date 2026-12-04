@@ -35,6 +35,7 @@ uses
   OpenApiGen.Init in '..\Source\OpenApiGen.Init.pas',
   OpenApiGen.Project in '..\Source\OpenApiGen.Project.pas',
   OpenApiGui.Prefs in 'OpenApiGui.Prefs.pas',
+  OpenApiGui.Grids in 'OpenApiGui.Grids.pas',
   OpenApiGui.NewForm in 'OpenApiGui.NewForm.pas',
   OpenApiGui.Sections in 'OpenApiGui.Sections.pas',
   OpenApiGui.Session in 'OpenApiGui.Session.pas',

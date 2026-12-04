@@ -48,11 +48,13 @@ uses
   SplitTests in 'SplitTests.pas',
   TestProjectTests in 'TestProjectTests.pas',
   OpenApiGui.Prefs in '..\..\Gui\OpenApiGui.Prefs.pas',
+  OpenApiGui.Grids in '..\..\Gui\OpenApiGui.Grids.pas',
   OpenApiGui.Sections in '..\..\Gui\OpenApiGui.Sections.pas',
   OpenApiGui.Session in '..\..\Gui\OpenApiGui.Session.pas',
   SessionTests in 'SessionTests.pas',
   WizardTests in 'WizardTests.pas',
   ListTests in 'ListTests.pas',
+  GridTests in 'GridTests.pas',
   SectionTests in 'SectionTests.pas',
   OutputTests in 'OutputTests.pas';
 
@@ -213,6 +215,7 @@ begin
     RunSessionTests;
     RunWizardTests;
     RunListTests;
+    RunGridTests;
     RunSectionTests;
     RunOutputTests;
   except
