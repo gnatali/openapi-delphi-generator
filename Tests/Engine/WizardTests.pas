@@ -10,7 +10,7 @@ procedure RunWizardTests;
 implementation
 
 uses
-  System.SysUtils, System.Classes, System.IOUtils,
+  System.SysUtils, System.Types, System.Classes, System.IOUtils,
   OpenApiGen.Init,
   OpenApiGen.Options,
   OpenApiGen.Project,
@@ -93,10 +93,28 @@ begin
   Check(Length(PushRecent(List, '')) = Length(List), 'recents : un nom vide est ignore');
 end;
 
+procedure TestFitWindow;
+var
+  Area, R: TRect;
+begin
+  Area := Rect(0, 0, 1920, 1040);
+  R := FitWindow(Rect(100, 50, 1100, 900), Area);
+  Check((R.Left = 100) and (R.Top = 50) and (R.Width = 1000) and (R.Height = 850), 'fenetre : dans la zone, inchangee');
+  R := FitWindow(Rect(1800, 900, 2800, 1700), Area);
+  Check((R.Right = 1920) and (R.Bottom = 1040) and (R.Width = 1000) and (R.Height = 800), 'fenetre : ramenee dans la zone');
+  R := FitWindow(Rect(-3000, -3000, -2000, -2200), Area);
+  Check((R.Left = 0) and (R.Top = 0), 'fenetre : un ancien ecran absent ramene au coin');
+  R := FitWindow(Rect(0, 0, 4000, 3000), Area);
+  Check((R.Width = 1920) and (R.Height = 1040), 'fenetre : jamais plus grande que la zone');
+  R := FitWindow(Rect(10, 10, 110, 60), Area);
+  Check((R.Width = 640) and (R.Height = 480), 'fenetre : taille minimale');
+end;
+
 procedure RunWizardTests;
 begin
   TestPrepareAndCreate;
   TestRecent;
+  TestFitWindow;
 end;
 
 end.

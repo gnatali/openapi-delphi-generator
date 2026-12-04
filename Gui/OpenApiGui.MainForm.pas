@@ -157,6 +157,10 @@ type
     procedure ItemChecked(Sender: TObject; Item: TListItem);
     procedure ListCustomDraw(Sender: TCustomListView; Item: TListItem; State: TCustomDrawState; var DefaultDraw: Boolean);
     procedure FormCloseQuery(Sender: TObject; var CanClose: Boolean);
+    procedure FormClose(Sender: TObject; var Action: TCloseAction);
+    procedure RestoreWindow;
+    procedure FocusFilterClick(Sender: TObject);
+    procedure FilterKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
     procedure LoadFile(const FileName: string);
     function Confirmed: Boolean;
     function EnsureSaved: Boolean;
@@ -206,8 +210,15 @@ type
 { TMainForm }
 
 constructor TMainForm.Create(AOwner: TComponent);
+var
+  Dpi: Integer;
 begin
   inherited CreateNew(AOwner);
+  // police de l'interface Windows ; la fiche est construite a 96 dpi puis mise a l'echelle de l'ecran (ScaleForPPI)
+  Font.PixelsPerInch := 96;
+  Font.Name := 'Segoe UI';
+  Font.Size := 9;
+  PixelsPerInch := 96;
   FSession := TGuiSession.Create;
   FTagOfKey := TDictionary<string, string>.Create;
   FPendingBinding := -1;
@@ -218,8 +229,17 @@ begin
   Width := 1000;
   Height := 860;
   OnCloseQuery := FormCloseQuery;
+  OnClose := FormClose;
   BuildControls;
   BuildMenu;
+  Dpi := Screen.PixelsPerInch;
+{$IFDEF DEBUG}
+  if FindCmdLineSwitch('dpi144') then
+    Dpi := 144;
+{$ENDIF}
+  if Dpi <> 96 then
+    ScaleForPPI(Dpi);
+  RestoreWindow;
   RefreshAll;
 end;
 
@@ -393,6 +413,7 @@ begin
   FFilter.SetBounds(54, 8, 220, 23);
   FFilter.TextHint := 'path, operationId, name...';
   FFilter.OnChange := FilterChange;
+  FFilter.OnKeyDown := FilterKeyDown;
   FTickAll := TButton.Create(Self);
   FTickAll.Parent := FFilterPanel;
   FTickAll.SetBounds(286, 7, 84, 25);
@@ -2127,6 +2148,11 @@ begin
   FileMenu.Add(Item);
   AddItem(FileMenu, 'E&xit', ShortCut(VK_F4, [ssAlt]), ExitClick);
   FileMenu := TMenuItem.Create(Self);
+  FileMenu.Caption := '&Edit';
+  FMenu.Items.Add(FileMenu);
+  AddItem(FileMenu, '&Filter the endpoints', ShortCut(Ord('F'), [ssCtrl]), FocusFilterClick);
+  AddItem(FileMenu, '&Write the default names', ShortCut(Ord('N'), [ssCtrl, ssShift]), CompleteAllClick);
+  FileMenu := TMenuItem.Create(Self);
   FileMenu.Caption := '&Generate';
   FMenu.Items.Add(FileMenu);
   AddItem(FileMenu, '&Verify (nothing is written)', ShortCut(VK_F6, []), CheckClick);
@@ -2243,6 +2269,8 @@ var
   Bitmap: TBitmap;
   Png: TPngImage;
 begin
+  WindowState := wsNormal;
+  SetBounds(100, 50, Round(1000 * PixelsPerInch / 96), Round(860 * PixelsPerInch / 96));
   Show;
   RefreshNamesNow;
   if (Page >= 0) and (Page < FPages.PageCount) then
@@ -2448,6 +2476,56 @@ procedure TMainForm.ListCustomDraw(Sender: TCustomListView; Item: TListItem; Sta
 begin
   if (Integer(Item.Data) and FlagMissing) <> 0 then
     Sender.Canvas.Font.Color := clRed;
+end;
+
+// Taille et position de la derniere session (registre), ramenees dans l'ecran qui existe encore
+procedure TMainForm.RestoreWindow;
+var
+  Saved, Fit: TRect;
+begin
+  if TGuiPrefs.ReadInt('WinWidth', 0) <= 0 then
+    Exit;
+  Saved := Rect(TGuiPrefs.ReadInt('WinLeft', 0), TGuiPrefs.ReadInt('WinTop', 0), 0, 0);
+  Saved.Right := Saved.Left + TGuiPrefs.ReadInt('WinWidth', Width);
+  Saved.Bottom := Saved.Top + TGuiPrefs.ReadInt('WinHeight', Height);
+  Fit := FitWindow(Saved, Screen.MonitorFromRect(Saved, mdNearest).WorkareaRect);
+  Position := poDesigned;
+  SetBounds(Fit.Left, Fit.Top, Fit.Width, Fit.Height);
+  if TGuiPrefs.ReadInt('WinMax', 0) <> 0 then
+    WindowState := wsMaximized;
+end;
+
+procedure TMainForm.FormClose(Sender: TObject; var Action: TCloseAction);
+var
+  Placement: TWindowPlacement;
+begin
+  Placement := Default(TWindowPlacement);
+  Placement.length := SizeOf(Placement);
+  if GetWindowPlacement(Handle, Placement) then
+  begin
+    TGuiPrefs.WriteInt('WinLeft', Placement.rcNormalPosition.Left);
+    TGuiPrefs.WriteInt('WinTop', Placement.rcNormalPosition.Top);
+    TGuiPrefs.WriteInt('WinWidth', Placement.rcNormalPosition.Right - Placement.rcNormalPosition.Left);
+    TGuiPrefs.WriteInt('WinHeight', Placement.rcNormalPosition.Bottom - Placement.rcNormalPosition.Top);
+    TGuiPrefs.WriteInt('WinMax', Ord(Placement.showCmd = SW_SHOWMAXIMIZED));
+  end;
+end;
+
+procedure TMainForm.FocusFilterClick(Sender: TObject);
+begin
+  FPages.ActivePage := FTabEndpoints;
+  FFilter.SetFocus;
+  FFilter.SelectAll;
+end;
+
+// Echap dans le filtre : le vider
+procedure TMainForm.FilterKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+begin
+  if (Key = VK_ESCAPE) and (FFilter.Text <> '') then
+  begin
+    Key := 0;
+    FFilter.Text := '';
+  end;
 end;
 
 procedure TMainForm.FormCloseQuery(Sender: TObject; var CanClose: Boolean);

@@ -6,6 +6,9 @@ unit OpenApiGui.Prefs;
 
 interface
 
+uses
+  System.Types;
+
 const
   MaxRecentFiles = 8;
 
@@ -14,6 +17,10 @@ function PushRecent(const List: TArray<string>; const FileName: string; Max: Int
 
 /// <summary>Retire FileName de la liste.</summary>
 function RemoveRecent(const List: TArray<string>; const FileName: string): TArray<string>;
+
+/// <summary>Le rectangle de fenetre enregistre ramene dans la zone de travail : jamais plus grand qu'elle (ni plus petit
+/// que 640 x 480 si elle le permet), et assez dedans pour que la barre de titre reste atteignable.</summary>
+function FitWindow(const Saved, WorkArea: TRect): TRect;
 
 type
   TGuiPrefs = class
@@ -62,6 +69,34 @@ begin
       SetLength(Result, Length(Result) + 1);
       Result[High(Result)] := Item;
     end;
+end;
+
+function FitWindow(const Saved, WorkArea: TRect): TRect;
+var
+  W, H: Integer;
+begin
+  W := Saved.Width;
+  H := Saved.Height;
+  if W < 640 then
+    W := 640;
+  if H < 480 then
+    H := 480;
+  if W > WorkArea.Width then
+    W := WorkArea.Width;
+  if H > WorkArea.Height then
+    H := WorkArea.Height;
+  Result.Left := Saved.Left;
+  Result.Top := Saved.Top;
+  if Result.Left + W > WorkArea.Right then
+    Result.Left := WorkArea.Right - W;
+  if Result.Left < WorkArea.Left then
+    Result.Left := WorkArea.Left;
+  if Result.Top + H > WorkArea.Bottom then
+    Result.Top := WorkArea.Bottom - H;
+  if Result.Top < WorkArea.Top then
+    Result.Top := WorkArea.Top;
+  Result.Right := Result.Left + W;
+  Result.Bottom := Result.Top + H;
 end;
 
 { TGuiPrefs }
