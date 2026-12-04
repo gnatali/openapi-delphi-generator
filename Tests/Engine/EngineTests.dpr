@@ -11,6 +11,7 @@ uses
   OpenApiGen.Config in '..\..\Source\OpenApiGen.Config.pas',
   OpenApiGen.Logging in '..\..\Source\OpenApiGen.Logging.pas',
   OpenApiGen.Output in '..\..\Source\OpenApiGen.Output.pas',
+  OpenApiGen.TestProject in '..\..\Source\OpenApiGen.TestProject.pas',
   OpenApiGen.Engine in '..\..\Source\OpenApiGen.Engine.pas',
   OpenApiGen.Metadata in '..\..\Source\OpenApiGen.Metadata.pas',
   OpenApiGen.Builder in '..\..\Source\OpenApiGen.Builder.pas',
@@ -42,6 +43,7 @@ uses
   ShapeTests in 'ShapeTests.pas',
   ClientTests in 'ClientTests.pas',
   SplitTests in 'SplitTests.pas',
+  TestProjectTests in 'TestProjectTests.pas',
   OpenApiGui.Sections in '..\..\Gui\OpenApiGui.Sections.pas',
   OpenApiGui.Session in '..\..\Gui\OpenApiGui.Session.pas',
   SessionTests in 'SessionTests.pas',
@@ -199,6 +201,7 @@ begin
   RunShapeTests;
   RunClientTests;
   RunSplitTests;
+    RunTestProjectTests;
     RunSessionTests;
     RunSectionTests;
     RunOutputTests;

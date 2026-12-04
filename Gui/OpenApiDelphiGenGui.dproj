@@ -56,6 +56,7 @@
         <DCCReference Include="..\Source\OpenApiGen.Config.pas"/>
         <DCCReference Include="..\Source\OpenApiGen.Logging.pas"/>
         <DCCReference Include="..\Source\OpenApiGen.Output.pas"/>
+        <DCCReference Include="..\Source\OpenApiGen.TestProject.pas"/>
         <DCCReference Include="..\Source\OpenApiGen.Engine.pas"/>
         <DCCReference Include="..\Source\OpenApiGen.Metadata.pas"/>
         <DCCReference Include="..\Source\OpenApiGen.Builder.pas"/>

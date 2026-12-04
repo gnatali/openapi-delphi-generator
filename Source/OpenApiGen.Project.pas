@@ -196,7 +196,7 @@ var
   GeneratedFile: TGeneratedFile;
   Report: TList<TFileReport>;
   Item: TFileReport;
-  OutputDir, FullName: string;
+  OutputDir, FileDir, FullName: string;
   Existing: TBytes;
   Exists: Boolean;
   Written: TDictionary<string, string>;
@@ -243,7 +243,16 @@ begin
         OutputDir := Settings.ResolvePath(Target.OutputDir);
         for GeneratedFile in GenResult.Files do
         begin
-          FullName := TPath.Combine(OutputDir, GeneratedFile.FileName);
+          // M10 : le mini projet de test a son propre dossier ; ses gabarits ne sont ni compares ni reecrits
+          if GeneratedFile.Dir <> '' then
+            FileDir := Settings.ResolvePath(GeneratedFile.Dir)
+          else
+            FileDir := OutputDir;
+          FullName := TPath.Combine(FileDir, GeneratedFile.FileName);
+          if GeneratedFile.CreateOnly and TFile.Exists(FullName) then
+            Continue;
+          if GeneratedFile.CreateOnly and (Request.Mode = pmCheck) then
+            Continue;
           // D17 : deux cibles ne peuvent pas ecrire le meme fichier
           if Written.TryGetValue(FullName.ToLower, Owner) then
           begin
@@ -272,7 +281,7 @@ begin
           else
           begin
             try
-              TDirectory.CreateDirectory(OutputDir);
+              TDirectory.CreateDirectory(FileDir);
               TFile.WriteAllBytes(FullName, GeneratedFile.Bytes);
               Item.Status := fsWritten;
             except

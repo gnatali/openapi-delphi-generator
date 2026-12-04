@@ -84,6 +84,8 @@ type
     procedure Build(AMetaClient: TMetaClient);
     function CodeUnits: TArray<TCodeUnit>;
     property Options: TBuilderOptions read FOptions;
+    /// <summary>Metadonnees de la derniere construction (jalon M10 : le mini projet de test s'en sert).</summary>
+    property MetaClient: TMetaClient read FMetaClient;
     /// <summary>Mode parametrage : un GUID d'interface absent ou invalide est une erreur (E-GUID).</summary>
     property Strict: Boolean read FStrict write FStrict;
 

@@ -14,6 +14,11 @@ type
   TGeneratedFile = record
     FileName: string;
     Bytes: TBytes;
+    /// <summary>Dossier du fichier tel qu'ecrit dans le parametrage (mini projet de test, M10) ; vide : le dossier de
+    /// sortie des unites. Jamais renseigne hors mode parametrage.</summary>
+    Dir: string;
+    /// <summary>Ecrit seulement s'il n'existe pas et ignore par -check (gabarits du mini projet de test).</summary>
+    CreateOnly: Boolean;
   end;
 
 function RenderFiles(Importer: TOpenApiImporter): TArray<TGeneratedFile>;
@@ -24,7 +29,8 @@ uses
   System.IOUtils,
   OpenApiGen.Logging,
   OpenApiGen.CodeDom,
-  OpenApiGen.DelphiWriter;
+  OpenApiGen.DelphiWriter,
+  OpenApiGen.TestProject;
 
 function RenderFiles(Importer: TOpenApiImporter): TArray<TGeneratedFile>;
 var
@@ -34,6 +40,8 @@ var
   WithBom: Boolean;
   Encoding: string;
   Content: TBytes;
+  TestFiles: TArray<TTestProjectFile>;
+  Count: Integer;
 begin
   // D26 : deux encodages, jamais de Windows-1252
   Encoding := LowerCase(Importer.Options.Output.Encoding);
@@ -62,6 +70,25 @@ begin
     end;
   finally
     Generator.Free;
+  end;
+
+  // Mini projet de test (M10) : fichiers dans leur propre dossier, ajoutes apres les trois unites
+  if Importer.Options.TestProject.Active then
+  begin
+    TestFiles := RenderTestProject(Importer.Options, Importer.MetaClient, CodeUnits[0].Name, CodeUnits[1].Name,
+      CodeUnits[2].Name);
+    Count := Length(Result);
+    SetLength(Result, Count + Length(TestFiles));
+    for I := 0 to High(TestFiles) do
+    begin
+      Result[Count + I].FileName := TestFiles[I].FileName;
+      Result[Count + I].Dir := Importer.Options.TestProject.Dir;
+      Result[Count + I].CreateOnly := TestFiles[I].CreateOnly;
+      Content := TEncoding.UTF8.GetBytes(TestFiles[I].Text);
+      if WithBom and not TestFiles[I].FileName.EndsWith('.dproj') then
+        Content := TEncoding.UTF8.GetPreamble + Content;
+      Result[Count + I].Bytes := Content;
+    end;
   end;
 end;
 

@@ -215,6 +215,30 @@ type
     property IsValide: Boolean read FIsValide write FIsValide;
   end;
 
+  /// <summary>Mini projet de test (jalon M10, D11 et D34) : programme VCL qui appelle les endpoints generes. Actif
+  /// quand Dir est renseigne ; sans Dir, rien n'est produit et la sortie historique est inchangee.</summary>
+  TTestProjectOptions = class
+  private
+    FDir: string;
+    FName: string;
+    FBaseUrl: string;
+    FUnitsDir: string;
+  public
+    /// <summary>Dossiers ajoutes au chemin de recherche des unites du projet (le runtime Dist, par exemple).</summary>
+    SearchPath: TArray<string>;
+    /// <summary>Expressions Pascal passees au constructeur du client quand clientConfig declare des parametres.</summary>
+    ConstructorArgs: TArray<string>;
+    function Active: Boolean;
+    /// <summary>Dossier du projet, tel qu'ecrit dans le parametrage (relatif a ce fichier).</summary>
+    property Dir: string read FDir write FDir;
+    /// <summary>Nom du projet ; vide : le nom du client suivi de Test.</summary>
+    property Name: string read FName write FName;
+    /// <summary>URL de base preremplie dans le programme ; vide : celle du swagger, sinon aucune.</summary>
+    property BaseUrl: string read FBaseUrl write FBaseUrl;
+    /// <summary>Dossier des unites generees, relatif au dossier du projet (calcule par le chargeur du parametrage).</summary>
+    property UnitsDir: string read FUnitsDir write FUnitsDir;
+  end;
+
   /// <summary>Message du CheckError d'un service (jalon M8b, D30) : exception, texte par statut, texte par defaut.</summary>
   TCheckErrorEntry = class
   private
@@ -246,6 +270,7 @@ type
 
   TBuilderOptions = class
   private
+    FTestProject: TTestProjectOptions;
     FClientConfig: TClientConfigOptions;
     FCheckErrors: TCheckErrorOptions;
     FOutput: TOutputOptions;
@@ -270,6 +295,7 @@ type
     property DocumentUrl: string read FDocumentUrl write FDocumentUrl;
     property ClientConfig: TClientConfigOptions read FClientConfig;
     property CheckErrors: TCheckErrorOptions read FCheckErrors;
+    property TestProject: TTestProjectOptions read FTestProject;
     property DtoOptions: TDtoOptions read FDtoOptions;
     property ServiceOptions: TServiceOptions read FServiceOptions;
     property XDataService: Boolean read FXDataService write FXDataService;
@@ -465,6 +491,13 @@ begin
   Result := FConfigClass <> '';
 end;
 
+{ TTestProjectOptions }
+
+function TTestProjectOptions.Active: Boolean;
+begin
+  Result := FDir <> '';
+end;
+
 { TCheckErrorEntry }
 
 constructor TCheckErrorEntry.Create;
@@ -530,6 +563,7 @@ constructor TBuilderOptions.Create;
 begin
   inherited Create;
   FClientConfig := TClientConfigOptions.Create;
+  FTestProject := TTestProjectOptions.Create;
   FCheckErrors := TCheckErrorOptions.Create;
   FDtoOptions := TDtoOptions.Create;
   FServiceOptions := TServiceOptions.Create;
@@ -542,6 +576,7 @@ end;
 destructor TBuilderOptions.Destroy;
 begin
   FCheckErrors.Free;
+  FTestProject.Free;
   FClientConfig.Free;
   FUses.Free;
   FOutput.Free;

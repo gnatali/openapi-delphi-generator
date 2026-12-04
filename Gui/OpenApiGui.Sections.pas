@@ -153,6 +153,15 @@ begin
     Field('Default message', fsTarget, ['checkError', '*', 'default'], fkString, 'Request failed', [], [])]);
   Add;
 
+  S.Caption := 'Test project';
+  S.Fields := Fields([
+    Field('Project folder', fsTarget, ['testProject', 'dir'], fkString, '..\test', [], []),
+    Field('Project name', fsTarget, ['testProject', 'name'], fkString, 'MyApiTest', [], []),
+    Field('Default base URL', fsTarget, ['testProject', 'baseUrl'], fkString, 'https://api.example.com', [], []),
+    Field('Unit search path', fsTarget, ['testProject', 'searchPath'], fkList, '..\Dist', [], []),
+    Field('Client constructor arguments', fsTarget, ['testProject', 'constructorArgs'], fkList, '''my-key''', [], [])]);
+  Add;
+
   S.Caption := 'Endpoint';
   S.ForEndpoint := True;
   S.Fields := Fields([

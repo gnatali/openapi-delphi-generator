@@ -115,6 +115,12 @@ type
     /// <summary>CheckError par service (M8b).</summary>
     CheckErrors: TArray<TCheckErrorSetting>;
     EndpointNames: TArray<TEndpointNameSettings>;
+    /// <summary>Mini projet de test (M10) ; TestDir vide : aucun projet.</summary>
+    TestDir: string;
+    TestName: string;
+    TestBaseUrl: string;
+    TestSearchPath: TArray<string>;
+    TestConstructorArgs: TArray<string>;
     /// <summary>Longueur maximale d'URL des requetes decoupees (M8c) ; 0 = valeur par defaut des options.</summary>
     MaxUrlLength: Integer;
     UrlSplits: TArray<TUrlSplitSetting>;
@@ -263,6 +269,17 @@ begin
       Names.Method := EndpointItem.Method;
       for Item in EndpointItem.Params do
         Names.Params.AddOrSetValue(Item.Name, Item.Value);
+    end;
+    if Target.TestDir <> '' then
+    begin
+      Result.TestProject.Dir := Target.TestDir;
+      Result.TestProject.Name := Target.TestName;
+      Result.TestProject.BaseUrl := Target.TestBaseUrl;
+      Result.TestProject.SearchPath := Target.TestSearchPath;
+      Result.TestProject.ConstructorArgs := Target.TestConstructorArgs;
+      // chemin de recherche des unites generees, relatif au dossier du projet (D34)
+      Result.TestProject.UnitsDir := ExcludeTrailingPathDelimiter(
+        ExtractRelativePath(IncludeTrailingPathDelimiter(ResolvePath(Target.TestDir)), ResolvePath(Target.OutputDir)));
     end;
     if Target.MaxUrlLength > 0 then
       Result.ServiceOptions.MaxUrlLength := Target.MaxUrlLength;
@@ -700,13 +717,29 @@ begin
   end;
 end;
 
+// testProject (M10) : { dir, name, baseUrl, searchPath[], constructorArgs[] }
+procedure ReadTestProject(Target: TTargetSettings; Value: TJSONValue; const Path: string);
+var
+  Obj: TJSONObject;
+begin
+  Obj := AsObject(Value, Path);
+  CheckKeys(Obj, Path, ['dir', 'name', 'baseUrl', 'searchPath', 'constructorArgs']);
+  Target.TestDir := GetString(Obj, Path, 'dir', True);
+  Target.TestName := GetString(Obj, Path, 'name', False);
+  if (Target.TestName <> '') and not IsValidIdent(Target.TestName) then
+    Fail('E-PARAM-ILLISIBLE', Format('"%s" must be a Delphi identifier', [Join(Path, 'name')]), Join(Path, 'name'));
+  Target.TestBaseUrl := GetString(Obj, Path, 'baseUrl', False);
+  Target.TestSearchPath := GetStringList(Obj, Path, 'searchPath');
+  Target.TestConstructorArgs := GetStringList(Obj, Path, 'constructorArgs');
+end;
+
 procedure ReadTarget(Target: TTargetSettings; Obj: TJSONObject; const Path: string);
 var
   Units, Guids, Output, UsesObj, Names: TJSONObject;
   I: Integer;
   GuidPath: string;
 begin
-  CheckKeys(Obj, Path, ['name', 'outputDir', 'units', 'output', 'uses', 'interfaceGuids', 'responseFragments', 'schemaReplacements', 'names', 'keyTypes', 'externalTypes', 'clientConfig', 'checkError', 'maxUrlLength', 'endpoints']);
+  CheckKeys(Obj, Path, ['name', 'outputDir', 'units', 'output', 'uses', 'interfaceGuids', 'responseFragments', 'schemaReplacements', 'names', 'keyTypes', 'externalTypes', 'clientConfig', 'checkError', 'maxUrlLength', 'testProject', 'endpoints']);
   Target.Name := GetString(Obj, Path, 'name', True);
   Target.OutputDir := GetString(Obj, Path, 'outputDir', True);
 
@@ -781,6 +814,8 @@ begin
     ReadClientConfig(Target, Obj.GetValue('clientConfig'), Join(Path, 'clientConfig'));
   if Obj.GetValue('checkError') <> nil then
     ReadCheckError(Target, Obj.GetValue('checkError'), Join(Path, 'checkError'));
+  if Obj.GetValue('testProject') <> nil then
+    ReadTestProject(Target, Obj.GetValue('testProject'), Join(Path, 'testProject'));
   Target.ResponseFragments := GetStringList(Obj, Path, 'responseFragments');
   Target.SchemaReplacements := GetStringList(Obj, Path, 'schemaReplacements');
 
