@@ -1,19 +1,38 @@
-<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+﻿<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
     <PropertyGroup>
         <ProjectGuid>{4E8A1B6D-2C73-4F95-A0D1-6B3E9C7F5A24}</ProjectGuid>
-        <ProjectVersion>20.3</ProjectVersion>
+        <ProjectVersion>19.5</ProjectVersion>
         <FrameworkType>None</FrameworkType>
         <Base>True</Base>
-        <Config Condition="'$(Config)'==''">Debug</Config>
+        <Config Condition="'$(Config)'==''">Release</Config>
         <Platform Condition="'$(Platform)'==''">Win32</Platform>
         <TargetedPlatforms>1</TargetedPlatforms>
         <AppType>Console</AppType>
         <MainSource>EngineTests.dpr</MainSource>
         <ProjectName Condition="'$(ProjectName)'==''">EngineTests</ProjectName>
     </PropertyGroup>
+    <PropertyGroup Condition="'$(Config)'=='Base' or '$(Base)'!=''">
+        <Base>true</Base>
+    </PropertyGroup>
+    <PropertyGroup Condition="('$(Platform)'=='Win32' and '$(Base)'=='true') or '$(Base_Win32)'!=''">
+        <Base_Win32>true</Base_Win32>
+        <CfgParent>Base</CfgParent>
+        <Base>true</Base>
+    </PropertyGroup>
+    <PropertyGroup Condition="('$(Platform)'=='Win64' and '$(Base)'=='true') or '$(Base_Win64)'!=''">
+        <Base_Win64>true</Base_Win64>
+        <CfgParent>Base</CfgParent>
+        <Base>true</Base>
+    </PropertyGroup>
     <PropertyGroup Condition="'$(Config)'=='Debug' or '$(Cfg_1)'!=''">
         <Cfg_1>true</Cfg_1>
         <CfgParent>Base</CfgParent>
+        <Base>true</Base>
+    </PropertyGroup>
+    <PropertyGroup Condition="('$(Platform)'=='Win32' and '$(Cfg_1)'=='true') or '$(Cfg_1_Win32)'!=''">
+        <Cfg_1_Win32>true</Cfg_1_Win32>
+        <CfgParent>Cfg_1</CfgParent>
+        <Cfg_1>true</Cfg_1>
         <Base>true</Base>
     </PropertyGroup>
     <PropertyGroup Condition="'$(Config)'=='Release' or '$(Cfg_2)'!=''">
@@ -22,16 +41,22 @@
         <Base>true</Base>
     </PropertyGroup>
     <PropertyGroup Condition="'$(Base)'!=''">
-        <DCC_DcuOutput>.\$(Platform)\$(Config)</DCC_DcuOutput>
-        <DCC_ExeOutput>.\$(Platform)\$(Config)</DCC_ExeOutput>
-        <DCC_E>false</DCC_E>
-        <DCC_N>false</DCC_N>
-        <DCC_S>false</DCC_S>
-        <DCC_F>false</DCC_F>
-        <DCC_K>false</DCC_K>
-        <DCC_Namespace>System;Xml;Data;Datasnap;Web;Soap;Winapi;System.Win;$(DCC_Namespace)</DCC_Namespace>
         <SanitizedProjectName>EngineTests</SanitizedProjectName>
-        <DCC_ConsoleTarget>true</DCC_ConsoleTarget>
+        <Icon_MainIcon>$(BDS)\bin\delphi_PROJECTICON.ico</Icon_MainIcon>
+    </PropertyGroup>
+    <PropertyGroup Condition="'$(Base_Win32)'!=''">
+        <DCC_Namespace>Vcl;Vcl.Imaging;Vcl.Touch;Vcl.Samples;Vcl.Shell;System;Xml;Data;Datasnap;Web;Soap;Winapi;System.Win;Xml.Win;$(DCC_Namespace)</DCC_Namespace>
+        <VerInfo_Locale>1036</VerInfo_Locale>
+        <Manifest_File>(vide)</Manifest_File>
+        <AppDPIAwarenessMode>none</AppDPIAwarenessMode>
+    </PropertyGroup>
+    <PropertyGroup Condition="'$(Base_Win64)'!=''">
+        <DCC_Namespace>Winapi;System.Win;Data.Win;Datasnap.Win;Web.Win;Soap.Win;Xml.Win;$(DCC_Namespace)</DCC_Namespace>
+        <BT_BuildType>Debug</BT_BuildType>
+        <VerInfo_Keys>CompanyName=;FileDescription=$(MSBuildProjectName);FileVersion=1.0.0.0;InternalName=;LegalCopyright=;LegalTrademarks=;OriginalFilename=;ProgramID=com.embarcadero.$(MSBuildProjectName);ProductName=$(MSBuildProjectName);ProductVersion=1.0.0.0;Comments=</VerInfo_Keys>
+        <VerInfo_Locale>1033</VerInfo_Locale>
+        <UWP_DelphiLogo44>$(BDS)\bin\Artwork\Windows\UWP\delphi_UwpDefault_44.png</UWP_DelphiLogo44>
+        <UWP_DelphiLogo150>$(BDS)\bin\Artwork\Windows\UWP\delphi_UwpDefault_150.png</UWP_DelphiLogo150>
     </PropertyGroup>
     <PropertyGroup Condition="'$(Cfg_1)'!=''">
         <DCC_Define>DEBUG;$(DCC_Define)</DCC_Define>
@@ -42,6 +67,12 @@
         <DCC_IntegerOverflowCheck>true</DCC_IntegerOverflowCheck>
         <DCC_RangeChecking>true</DCC_RangeChecking>
     </PropertyGroup>
+    <PropertyGroup Condition="'$(Cfg_1_Win32)'!=''">
+        <VerInfo_Locale>1036</VerInfo_Locale>
+        <Manifest_File>(vide)</Manifest_File>
+        <AppDPIAwarenessMode>none</AppDPIAwarenessMode>
+        <DCC_MapFile>3</DCC_MapFile>
+    </PropertyGroup>
     <PropertyGroup Condition="'$(Cfg_2)'!=''">
         <DCC_Define>RELEASE;$(DCC_Define)</DCC_Define>
         <DCC_LocalDebugSymbols>false</DCC_LocalDebugSymbols>
@@ -51,6 +82,56 @@
         <DelphiCompile Include="$(MainSource)">
             <MainSource>MainSource</MainSource>
         </DelphiCompile>
+        <DCCReference Include="..\..\Source\OpenApiGen.Options.pas"/>
+        <DCCReference Include="..\..\Source\OpenApiGen.Config.pas"/>
+        <DCCReference Include="..\..\Source\OpenApiGen.Logging.pas"/>
+        <DCCReference Include="..\..\Source\OpenApiGen.Output.pas"/>
+        <DCCReference Include="..\..\Source\OpenApiGen.TestProject.pas"/>
+        <DCCReference Include="..\..\Source\OpenApiGen.Engine.pas"/>
+        <DCCReference Include="..\..\Source\OpenApiGen.Metadata.pas"/>
+        <DCCReference Include="..\..\Source\OpenApiGen.Builder.pas"/>
+        <DCCReference Include="..\..\Source\OpenApiGen.V2.Importer.pas"/>
+        <DCCReference Include="..\..\Source\OpenApiGen.V3.Importer.pas"/>
+        <DCCReference Include="..\..\Source\OpenApiGen.V2.Analyzer.pas"/>
+        <DCCReference Include="..\..\Source\OpenApiGen.V3.Analyzer.pas"/>
+        <DCCReference Include="..\..\Source\OpenApiGen.CustomAnalyzer.pas"/>
+        <DCCReference Include="..\..\Source\OpenApiGen.Collections.pas"/>
+        <DCCReference Include="..\..\Source\OpenApiGen.Schema.pas"/>
+        <DCCReference Include="..\..\Source\OpenApiGen.V2.Document.pas"/>
+        <DCCReference Include="..\..\Source\OpenApiGen.V3.Document.pas"/>
+        <DCCReference Include="..\..\Source\OpenApiGen.CodeDom.pas"/>
+        <DCCReference Include="..\..\Source\OpenApiGen.DelphiWriter.pas"/>
+        <DCCReference Include="..\..\Source\OpenApiGen.TypeOrder.pas"/>
+        <DCCReference Include="..\..\Source\OpenApiGen.Responses.pas"/>
+        <DCCReference Include="..\..\Source\OpenApiGen.Bootstrap.pas"/>
+        <DCCReference Include="..\..\Source\OpenApiGen.EndpointKeys.pas"/>
+        <DCCReference Include="..\..\Source\OpenApiGen.Selection.pas"/>
+        <DCCReference Include="..\..\Source\OpenApiGen.Settings.pas"/>
+        <DCCReference Include="..\..\Source\OpenApiGen.Init.pas"/>
+        <DCCReference Include="..\..\Source\OpenApiGen.Project.pas"/>
+        <DCCReference Include="TestSupport.pas"/>
+        <DCCReference Include="..\..\Source\OpenApiGen.SettingsEditor.pas"/>
+        <DCCReference Include="SettingsTests.pas"/>
+        <DCCReference Include="EditorTests.pas"/>
+        <DCCReference Include="ResponseTests.pas"/>
+        <DCCReference Include="NameTests.pas"/>
+        <DCCReference Include="BootstrapTests.pas"/>
+        <DCCReference Include="CompleteTests.pas"/>
+        <DCCReference Include="InitTests.pas"/>
+        <DCCReference Include="ShapeTests.pas"/>
+        <DCCReference Include="ClientTests.pas"/>
+        <DCCReference Include="SplitTests.pas"/>
+        <DCCReference Include="TestProjectTests.pas"/>
+        <DCCReference Include="..\..\Gui\OpenApiGui.Prefs.pas"/>
+        <DCCReference Include="..\..\Gui\OpenApiGui.Grids.pas"/>
+        <DCCReference Include="..\..\Gui\OpenApiGui.Sections.pas"/>
+        <DCCReference Include="..\..\Gui\OpenApiGui.Session.pas"/>
+        <DCCReference Include="SessionTests.pas"/>
+        <DCCReference Include="WizardTests.pas"/>
+        <DCCReference Include="ListTests.pas"/>
+        <DCCReference Include="GridTests.pas"/>
+        <DCCReference Include="SectionTests.pas"/>
+        <DCCReference Include="OutputTests.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>
@@ -63,5 +144,27 @@
             <CfgParent>Base</CfgParent>
         </BuildConfiguration>
     </ItemGroup>
+    <ProjectExtensions>
+        <Borland.Personality>Delphi.Personality.12</Borland.Personality>
+        <Borland.ProjectType>Application</Borland.ProjectType>
+        <BorlandProject>
+            <Delphi.Personality>
+                <Source>
+                    <Source Name="MainSource">EngineTests.dpr</Source>
+                </Source>
+                <Excluded_Packages>
+                    <Excluded_Packages Name="C:\Program Files (x86)\FastReports\LibD28\dclfrxtee28.bpl">FastReport VCL Tee Components</Excluded_Packages>
+                    <Excluded_Packages Name="$(BDSBIN)\dcloffice2k280.bpl">Composants Microsoft Office 2000 Sample Automation Server Wrapper</Excluded_Packages>
+                    <Excluded_Packages Name="$(BDSBIN)\dclofficexp280.bpl">Composants Microsoft Office XP Sample Automation Server Wrapper</Excluded_Packages>
+                </Excluded_Packages>
+            </Delphi.Personality>
+            <Platforms>
+                <Platform value="Win32">True</Platform>
+                <Platform value="Win64">False</Platform>
+            </Platforms>
+        </BorlandProject>
+        <ProjectFileVersion>12</ProjectFileVersion>
+    </ProjectExtensions>
     <Import Project="$(BDS)\Bin\CodeGear.Delphi.Targets" Condition="Exists('$(BDS)\Bin\CodeGear.Delphi.Targets')"/>
+    <Import Project="$(APPDATA)\Embarcadero\$(BDSAPPDATABASEDIR)\$(PRODUCTVERSION)\UserTools.proj" Condition="Exists('$(APPDATA)\Embarcadero\$(BDSAPPDATABASEDIR)\$(PRODUCTVERSION)\UserTools.proj')"/>
 </Project>
