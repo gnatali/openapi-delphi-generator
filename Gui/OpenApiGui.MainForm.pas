@@ -202,6 +202,8 @@ uses
   OpenApiGui.NewForm,
   OpenApiGui.Prefs;
 
+{$R *.dfm}
+
 const
   AppTitle = 'OpenApiDelphiGenGui';
   // Espacement sur une grille de 8 px (mise a l'echelle ensuite par ScaleForPPI)
@@ -224,7 +226,8 @@ constructor TMainForm.Create(AOwner: TComponent);
 var
   Dpi: Integer;
 begin
-  inherited CreateNew(AOwner);
+  // le .dfm ne porte que le minimum (titre, taille, position, police) ; les controles sont construits en code
+  inherited Create(AOwner);
   // police de l'interface Windows ; la fiche est construite a 96 dpi puis mise a l'echelle de l'ecran (ScaleForPPI)
   Font.PixelsPerInch := 96;
   Font.Name := 'Segoe UI';
@@ -235,12 +238,8 @@ begin
   FPendingBinding := -1;
   FInvalid := -1;
   FInvalidSection := -1;
-  Caption := AppTitle;
   // icone explicite (grande et petite) : la barre des taches ne depend plus de l'icone de classe de fenetre
   Icon.Assign(Application.Icon);
-  Position := poScreenCenter;
-  Width := 1000;
-  Height := 900;
   // en dessous, les rangees de boutons et les colonnes se chevauchent
   Constraints.MinWidth := 860;
   Constraints.MinHeight := 620;

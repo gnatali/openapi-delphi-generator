@@ -39,7 +39,7 @@ uses
   OpenApiGui.NewForm in 'OpenApiGui.NewForm.pas',
   OpenApiGui.Sections in 'OpenApiGui.Sections.pas',
   OpenApiGui.Session in 'OpenApiGui.Session.pas',
-  OpenApiGui.MainForm in 'OpenApiGui.MainForm.pas';
+  OpenApiGui.MainForm in 'OpenApiGui.MainForm.pas' {MainForm};
 
 {$R *.res}
 
@@ -61,6 +61,7 @@ begin
   ReportMemoryLeaksOnShutdown := True;
 {$ENDIF}
   Application.Initialize;
+  Application.ShowMainForm := True;
   Application.MainFormOnTaskbar := True;
   Application.Title := 'OpenApiDelphiGenGui';
   Application.CreateForm(TMainForm, MainForm);
