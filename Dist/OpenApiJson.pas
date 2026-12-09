@@ -541,7 +541,10 @@ begin
   {$ELSE}
   Value := TJSONObject(JObj).GetValue(Name);
   {$ENDIF}
-  Result := Value <> nil;
+  // Une cle presente avec la valeur JSON null equivaut a une cle absente :
+  // la propriete du DTO n'est pas affectee et son XxxHasValue reste False
+  // (ex. remise CRM "max": null = pas de plafond).
+  Result := (Value <> nil) and (not Value.Null);
   {$ENDIF}
 {$ENDIF}
 end;
