@@ -1688,8 +1688,8 @@ var
   Row: TGuiEndpoint;
   Item: TListItem;
   Filter, Note, Previous: string;
-  Owner, Flags, I: Integer;
-  Tags: TArray<string>;
+  Flags, I: Integer;
+  Tags, Others: TArray<string>;
   Group: TListGroup;
   Explicit: Boolean;
 begin
@@ -1743,9 +1743,9 @@ begin
         end
         else
         begin
-          Owner := FSession.OwnerOf(Row.Key);
-          if (Owner >= 0) and (Owner <> CurrentTarget) then
-            Note := 'in target ' + FSession.TargetName(Owner);
+          Others := FSession.OtherTargets(CurrentTarget, Row.Key);
+          if Length(Others) > 0 then
+            Note := 'also in ' + string.Join(', ', Others);
         end;
         Item.Data := Pointer(Flags);
         Item.SubItems.Add(Note);
@@ -2531,7 +2531,7 @@ begin
       FUpdating := False;
     end;
     if Wanted then
-      ShowMessageText(Format('"%s" already belongs to another target (an endpoint belongs to one target only).', [Key]));
+      ShowMessageText(Format('"%s" cannot be ticked: open the swagger of this target first.', [Key]));
   end
   else
   begin

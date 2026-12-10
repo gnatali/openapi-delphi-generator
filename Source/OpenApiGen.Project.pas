@@ -315,7 +315,7 @@ begin
             Continue;
           if GeneratedFile.CreateOnly and (Request.Mode = pmCheck) then
             Continue;
-          // D17 : deux cibles ne peuvent pas ecrire le meme fichier
+          // D17 : deux cibles ne peuvent pas ecrire le meme fichier (elles peuvent partager des endpoints)
           if Written.TryGetValue(FullName.ToLower, Owner) then
           begin
             LogError(Logger, 'E-COLLISION', Format('Targets "%s" and "%s" write the same file %s', [Owner, Target.Name, FullName]), Target.Name);

@@ -830,43 +830,6 @@ begin
       Join(Path, 'responseFragments'));
 end;
 
-procedure CheckOverlaps(Settings: TSettings);
-var
-  Owner: TDictionary<string, string>;
-  Target, AllTarget: TTargetSettings;
-  Key, Previous: string;
-begin
-  // D17 : un endpoint appartient a une seule cible
-  AllTarget := nil;
-  for Target in Settings.Targets do
-    if Target.SelectAll then
-    begin
-      if AllTarget <> nil then
-        raise EGeneratorError.Create('E-ENDPOINT-DOUBLON',
-          Format('Targets "%s" and "%s" both select all endpoints', [AllTarget.Name, Target.Name]));
-      AllTarget := Target;
-    end;
-  if (AllTarget <> nil) and (Settings.Targets.Count > 1) then
-    for Target in Settings.Targets do
-      if (Target <> AllTarget) and (Length(Target.Keys) > 0) then
-        raise EGeneratorError.Create('E-ENDPOINT-DOUBLON',
-          Format('Target "%s" selects all endpoints, so target "%s" overlaps it', [AllTarget.Name, Target.Name]), Target.Keys[0]);
-
-  Owner := TDictionary<string, string>.Create;
-  try
-    for Target in Settings.Targets do
-      for Key in Target.Keys do
-      begin
-        if Owner.TryGetValue(Key, Previous) then
-          raise EGeneratorError.Create('E-ENDPOINT-DOUBLON',
-            Format('Endpoint is in targets "%s" and "%s"', [Previous, Target.Name]), Key);
-        Owner.Add(Key, Target.Name);
-      end;
-  finally
-    Owner.Free;
-  end;
-end;
-
 function ParseSettings(const Json, BaseDir: string): TSettings;
 var
   Root: TJSONValue;
@@ -945,8 +908,9 @@ begin
     finally
       Names.Free;
     end;
-
-    CheckOverlaps(Result);
+    // D17 revisee (2026-12-10) : un endpoint peut figurer dans plusieurs cibles (par exemple une cible
+    // qui reprend les endpoints d'une autre) ; seule l'ecriture d'un meme fichier par deux cibles reste
+    // interdite (E-COLLISION, OpenApiGen.Project).
   except
     Root.Free;
     Result.Free;

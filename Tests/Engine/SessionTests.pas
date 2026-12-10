@@ -162,11 +162,16 @@ begin
     R := S.Run(pmCheck);
     Check((R.ExitCode = 2), 'verification : endpoint absent = code 2');
 
-    // un endpoint appartient a une seule cible (D17)
-    Check(S.OwnerOf('POST /pet') = 1, 'proprietaire d''un endpoint');
-    Check(not S.SetChecked(0, 'POST /pet', True), 'cocher dans A un endpoint de B est refuse');
-    Check(not S.IsChecked(0, 'POST /pet'), 'le refus ne change rien');
-    Check(S.SetChecked(1, 'POST /pet', False) and S.SetChecked(0, 'POST /pet', True), 'apres decochage dans B, A peut le cocher');
+    // D17 revisee : un endpoint peut etre coche dans plusieurs cibles
+    Check((Length(S.OtherTargets(0, 'POST /pet')) = 1) and (S.OtherTargets(0, 'POST /pet')[0] = 'B'),
+      'autres cibles d''un endpoint');
+    Check(Length(S.OtherTargets(1, 'POST /pet')) = 0, 'la cible courante n''est pas une autre cible');
+    Check(S.SetChecked(0, 'POST /pet', True) and S.IsChecked(0, 'POST /pet') and S.IsChecked(1, 'POST /pet'),
+      'cocher dans A un endpoint de B : coche dans les deux');
+    Check((Length(S.OtherTargets(1, 'POST /pet')) = 1) and (S.OtherTargets(1, 'POST /pet')[0] = 'A'),
+      'l''endpoint partage est signale depuis B');
+    Check(S.SetChecked(1, 'POST /pet', False) and S.IsChecked(0, 'POST /pet') and not S.IsChecked(1, 'POST /pet'),
+      'decocher dans B ne touche pas A');
 
     // decocher l'absent le retire
     Check(S.SetChecked(0, 'GET /disparu', False) and (Length(S.MissingKeys(0)) = 0), 'decocher l''absent le retire de la liste');

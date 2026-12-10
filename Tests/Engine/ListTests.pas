@@ -99,13 +99,15 @@ begin
   Session := NewSession(Target('A', 'a', '[{''key'':''GET /orders/{order_id}'',''method'':''Load''}]') + ',' +
     Target('B', 'b', '[{''key'':''POST /pets''}]'), Dir);
   try
-    Check(Session.SetCheckedMany(0, ['GET /orders', 'POST /pets', 'GET /orders/{order_id}'], True) = 1,
-      'coche groupee : seul GET /orders est ajoute (un endpoint deja coche ou d''une autre cible est ignore)');
-    Check(Session.IsChecked(0, 'GET /orders') and not Session.IsChecked(0, 'POST /pets') and Session.IsChecked(1, 'POST /pets'),
+    Check(Session.SetCheckedMany(0, ['GET /orders', 'POST /pets', 'GET /orders/{order_id}'], True) = 2,
+      'coche groupee : GET /orders et POST /pets ajoutes (un endpoint deja coche est ignore, celui d''une autre cible est partage)');
+    Check(Session.IsChecked(0, 'GET /orders') and Session.IsChecked(0, 'POST /pets') and Session.IsChecked(1, 'POST /pets'),
       'coche groupee : l''autre cible garde son endpoint');
     Check(Length(Session.KeysLosingData(0, ['GET /orders', 'GET /orders/{order_id}', 'POST /pets'])) = 1,
       'decoche groupee : une seule entree perdrait des donnees (celle qui porte method)');
-    Check(Session.SetCheckedMany(0, ['GET /orders', 'GET /orders/{order_id}'], False) = 2, 'decoche groupee : deux endpoints retires');
+    Check(Session.SetCheckedMany(0, ['GET /orders', 'GET /orders/{order_id}', 'POST /pets'], False) = 3,
+      'decoche groupee : trois endpoints retires');
+    Check(Session.IsChecked(1, 'POST /pets'), 'decoche groupee : l''autre cible garde son endpoint');
     Check(Session.CheckedCount(0) = 0, 'decoche groupee : plus rien de coche');
     Check(Session.Dirty, 'coche groupee : le parametrage est modifie');
     Check(Session.SetCheckedMany(0, [], True) = 0, 'coche groupee : liste vide sans effet');

@@ -227,6 +227,8 @@ The VCL tool `Gui\OpenApiDelphiGenGui.dproj` (`OpenApiDelphiGenGui [settings.jso
 
 Every path is relative to the settings file, and an unknown key is an error (`E-CLE-INCONNUE`). Only `name` and `endpoints` are needed; everything else is optional and, when absent, keeps the historical output.
 
+Several targets of one settings file may list the same endpoint, for instance a target that takes the endpoints of another one and adds a few; each target then generates it with its own names and options. Two targets must not write the same file (`E-COLLISION`).
+
 | Key | Meaning |
 | --- | --- |
 | `name`, `outputDir` | Target name (used by `-target` and in messages) and output folder. |

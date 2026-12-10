@@ -5,7 +5,7 @@ unit OpenApiGui.Session;
   verifier et generer. La fiche (OpenApiGui.MainForm) ne fait qu'afficher cet etat.
 
   Seule la valeur targets[i].endpoints est modifiee (OpenApiGen.SettingsEditor) ; le reste du fichier
-  est ecrit tel quel. Un endpoint appartient a une seule cible (D17). *)
+  est ecrit tel quel. Un endpoint peut etre coche dans plusieurs cibles (D17 revisee). *)
 
 interface
 
@@ -98,16 +98,16 @@ type
     /// <summary>Endpoints du swagger puis cles absentes du swagger, pour la cible.</summary>
     function Rows(Target: Integer): TArray<TGuiEndpoint>;
     function IsChecked(Target: Integer; const Key: string): Boolean;
-    /// <summary>Cible qui possede deja cette cle, ou -1.</summary>
-    function OwnerOf(const Key: string): Integer;
+    /// <summary>Noms des autres cibles qui cochent aussi cette cle (dans l'ordre du fichier).</summary>
+    function OtherTargets(Target: Integer; const Key: string): TArray<string>;
     /// <summary>Cle cochee dans la cible mais absente du swagger.</summary>
     function MissingKeys(Target: Integer): TArray<string>;
     /// <summary>Le decochage de cette cle supprimerait des donnees annexes (response, urlSplit...) ?</summary>
     function UncheckLosesData(Target: Integer; const Key: string): Boolean;
-    /// <summary>Coche ou decoche. Refuse (False) si un autre cible possede deja l'endpoint.</summary>
+    /// <summary>Coche ou decoche. Refuse (False) seulement pour une cible "all" sans son swagger.</summary>
     function SetChecked(Target: Integer; const Key: string; Checked: Boolean): Boolean;
     function CheckedCount(Target: Integer): Integer;
-    /// <summary>Coche ou decoche plusieurs endpoints d'un coup (ceux d'une autre cible sont ignores a la coche).
+    /// <summary>Coche ou decoche plusieurs endpoints d'un coup (les autres cibles ne changent pas).
     /// Rend le nombre d'endpoints dont l'etat a change.</summary>
     function SetCheckedMany(Target: Integer; const Keys: TArray<string>; Checked: Boolean): Integer;
     /// <summary>Parmi Keys, ceux dont le decochage supprimerait des donnees annexes.</summary>
@@ -449,14 +449,20 @@ begin
   Result := False;
 end;
 
-function TGuiSession.OwnerOf(const Key: string): Integer;
+function TGuiSession.OtherTargets(Target: Integer; const Key: string): TArray<string>;
 var
   T: Integer;
+  List: TList<string>;
 begin
-  for T := 0 to TargetCount - 1 do
-    if IsChecked(T, Key) then
-      Exit(T);
-  Result := -1;
+  List := TList<string>.Create;
+  try
+    for T := 0 to TargetCount - 1 do
+      if (T <> Target) and IsChecked(T, Key) then
+        List.Add(TargetName(T));
+    Result := List.ToArray;
+  finally
+    List.Free;
+  end;
 end;
 
 function TGuiSession.MissingKeys(Target: Integer): TArray<string>;
@@ -495,19 +501,12 @@ function TGuiSession.SetChecked(Target: Integer; const Key: string; Checked: Boo
 var
   Current, Next: TList<string>;
   Item: string;
-  Owner: Integer;
 begin
   Result := False;
   if (Target < 0) or (Target >= TargetCount) then
     Exit;
   if IsAllTarget(Target) and (not FSwaggerLoaded) then
     Exit; // sans le swagger, on ne sait pas convertir "all" en liste
-  if Checked and (not IsChecked(Target, Key)) then
-  begin
-    Owner := OwnerOf(Key);
-    if (Owner >= 0) and (Owner <> Target) then
-      Exit; // D17 : une cible a la fois
-  end;
   Current := TList<string>.Create;
   Next := TList<string>.Create;
   try
@@ -615,7 +614,6 @@ var
   Current, Next: TList<string>;
   Wanted: TDictionary<string, Boolean>;
   Key, Item: string;
-  Owner: Integer;
 begin
   Result := 0;
   if (Target < 0) or (Target >= TargetCount) then
@@ -638,9 +636,6 @@ begin
       for Key in Keys do
         if not Next.Contains(Key) then
         begin
-          Owner := OwnerOf(Key);
-          if (Owner >= 0) and (Owner <> Target) then
-            Continue;
           Next.Add(Key);
           Inc(Result);
         end;

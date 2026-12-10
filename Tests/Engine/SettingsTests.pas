@@ -164,10 +164,13 @@ begin
     'E-ENDPOINT-DOUBLON|targets[0].endpoints[1].key', 'meme endpoint deux fois : E-ENDPOINT-DOUBLON');
   Check(SettingsCode('{''version'':1,''swagger'':''s.json'',''targets'':[{''name'':''A'',''outputDir'':''o'',''endpoints'':[{''key'':''GET /api/v2/x/{id}''},{''key'':''GET /api/v3/x/{name}''}]}]}') =
     'E-VERSION-MELANGEE|targets[0].endpoints[1].key', 'meme cle logique en V2 et V3 : E-VERSION-MELANGEE');
-  Check(SettingsCode('{''version'':1,''swagger'':''s.json'',''targets'':[{''name'':''A'',''outputDir'':''o'',''endpoints'':[{''key'':''GET /a''}]},{''name'':''B'',''outputDir'':''p'',''endpoints'':[{''key'':''GET /a''}]}]}').StartsWith('E-ENDPOINT-DOUBLON'),
-    'un endpoint dans deux cibles : E-ENDPOINT-DOUBLON');
-  Check(SettingsCode('{''version'':1,''swagger'':''s.json'',''targets'':[{''name'':''A'',''outputDir'':''o'',''endpoints'':''all''},{''name'':''B'',''outputDir'':''p'',''endpoints'':''all''}]}').StartsWith('E-ENDPOINT-DOUBLON'),
-    'deux cibles "all" : E-ENDPOINT-DOUBLON');
+  // D17 revisee : plusieurs cibles peuvent partager des endpoints
+  Check(SettingsCode('{''version'':1,''swagger'':''s.json'',''targets'':[{''name'':''A'',''outputDir'':''o'',''endpoints'':[{''key'':''GET /a''}]},{''name'':''B'',''outputDir'':''p'',''endpoints'':[{''key'':''GET /a''}]}]}') = '',
+    'un endpoint dans deux cibles : accepte');
+  Check(SettingsCode('{''version'':1,''swagger'':''s.json'',''targets'':[{''name'':''A'',''outputDir'':''o'',''endpoints'':''all''},{''name'':''B'',''outputDir'':''p'',''endpoints'':''all''}]}') = '',
+    'deux cibles "all" : accepte');
+  Check(SettingsCode('{''version'':1,''swagger'':''s.json'',''targets'':[{''name'':''A'',''outputDir'':''o'',''endpoints'':''all''},{''name'':''B'',''outputDir'':''p'',''endpoints'':[{''key'':''GET /a''}]}]}') = '',
+    'une cible "all" et une liste : accepte');
   Check(SettingsCode('{''version'':1,''swagger'':''s.json'',''targets'':[{''name'':''A'',''outputDir'':''o'',''endpoints'':''all''},{''name'':''A'',''outputDir'':''p'',''endpoints'':[]}]}').StartsWith('E-PARAM-ILLISIBLE'),
     'nom de cible en double');
 end;
@@ -462,6 +465,26 @@ begin
   try
     R := RunMode(P, pmCheck);
     Check((R.ExitCode = 2) and HasCode(R.Messages, 'E-COLLISION'), 'deux cibles ecrivent le meme fichier : E-COLLISION');
+  finally
+    P.Free;
+  end;
+
+  // D17 revisee : deux cibles partagent un endpoint et ecrivent dans des dossiers differents
+  P := TTempProject.Create(
+    '{''version'':1,''swagger'':''swagger.json'',''options'':{''ClientName'':''Demo'',''ServiceOptions'':{''SolvingMode'':''MultipleClientsFromFirstTagAndOperationId'',' +
+    '''InterfaceGuids'':{''IPetService'':''{5B0F1A10-0101-4C2A-9D11-A1B2C3D4E501}'',''IStoreService'':''{5B0F1A10-0102-4C2A-9D11-A1B2C3D4E502}'',' +
+    '''IUserService'':''{5B0F1A10-0103-4C2A-9D11-A1B2C3D4E503}''}}},' +
+    '''targets'':[{''name'':''A'',''outputDir'':''outA'',''endpoints'':[{''key'':''GET /pet/{petId}''}]},' +
+    '{''name'':''B'',''outputDir'':''outB'',''endpoints'':[{''key'':''GET /pet/{petId}''},{''key'':''POST /user''}]}]}');
+  try
+    R := RunMode(P, pmGenerate);
+    Check(R.ExitCode = 0, 'endpoint partage par deux cibles : generation, code 0');
+    Check((Length(TDirectory.GetFiles(TPath.Combine(P.Dir, 'outA'), '*.pas')) = 3) and
+      (Length(TDirectory.GetFiles(TPath.Combine(P.Dir, 'outB'), '*.pas')) = 3), 'endpoint partage : trois unites par cible');
+    Check(TFile.ReadAllText(TPath.Combine(P.Dir, 'outA\DemoClient.pas')).Contains('GetPetById') and
+      TFile.ReadAllText(TPath.Combine(P.Dir, 'outB\DemoClient.pas')).Contains('GetPetById'), 'endpoint partage : present dans les deux clients');
+    R := RunMode(P, pmCheck);
+    Check(R.ExitCode = 0, 'endpoint partage : -check 0 apres generation');
   finally
     P.Free;
   end;
