@@ -101,11 +101,12 @@ begin
     begin
       O.TestProject.Dir := 'test';
     end, R), 'testProject : generation');
-  Check(Length(R.Files) = 7, 'testProject : trois unites et quatre fichiers du projet');
+  Check(Length(R.Files) = 8, 'testProject : trois unites et cinq fichiers du projet');
   Check(Find(R.Files, 'DemoTestCalls.pas', F) and (F.Dir = 'test') and not F.CreateOnly, 'testProject : la table d''appels est regeneree');
   Check(Find(R.Files, 'DemoTest.dpr', F) and (F.Dir = 'test') and F.CreateOnly, 'testProject : .dpr ecrit une fois');
   Check(Find(R.Files, 'DemoTest.dproj', F) and F.CreateOnly, 'testProject : .dproj ecrit une fois');
   Check(Find(R.Files, 'DemoTestMain.pas', F) and F.CreateOnly, 'testProject : fiche ecrite une fois');
+  Check(Find(R.Files, 'DemoTestMain.dfm', F) and (F.Dir = 'test') and F.CreateOnly, 'testProject : .dfm de la fiche ecrit une fois');
   Check(Find(R.Files, 'DemoClient.pas', F) and (F.Dir = ''), 'testProject : les unites restent dans le dossier de sortie');
 
   Calls := FileText(R.Files, 'DemoTestCalls.pas');
@@ -129,6 +130,27 @@ begin
   Main := FileText(R.Files, 'DemoTestMain.pas');
   Check((Pos('unit DemoTestMain;', Main) = 1) and (Pos('FCalls[Index].DataFile', Main) > 0), 'fiche : gabarit');
   Check(Pos('~', Main) = 0, 'fiche : aucun marqueur de gabarit restant');
+  Check((Pos('{$R *.dfm}', Main) > 0) and (Pos('inherited Create(AOwner);', Main) > 0) and (Pos('CreateNew', Main) = 0),
+    'fiche : chargee depuis son .dfm');
+  Check(Pos('ScaleForPPI(Screen.PixelsPerInch);', Main) > 0, 'fiche : mise a l''echelle de l''ecran');
+  Check((Pos('object MainForm: TMainForm', FileText(R.Files, 'DemoTestMain.dfm')) = 1) and
+    (Pos('Caption = ''DemoTest''', FileText(R.Files, 'DemoTestMain.dfm')) > 0) and
+    (Pos('~', FileText(R.Files, 'DemoTestMain.dfm')) = 0) and (Pos('%', FileText(R.Files, 'DemoTestMain.dfm')) = 0),
+    'dfm : fiche principale, titre du projet, aucun marqueur');
+  Check(Pos('DemoTestMain in ''DemoTestMain.pas'' {MainForm};', FileText(R.Files, 'DemoTest.dpr')) > 0, 'dpr : la fiche est declaree');
+  Check(Pos('<Form>MainForm</Form>', FileText(R.Files, 'DemoTest.dproj')) > 0, 'dproj : la fiche est declaree');
+  // .dproj aligne sur un projet VCL vierge de Delphi 11 (l'IDE refusait de compiler l'ancien gabarit)
+  Check(Pos('<ProjectVersion>19.5</ProjectVersion>', FileText(R.Files, 'DemoTest.dproj')) > 0, 'dproj : version de projet de Delphi 11');
+  Check((Pos('<Base_Win32>true</Base_Win32>', FileText(R.Files, 'DemoTest.dproj')) > 0) and
+    (Pos('<Cfg_1_Win32>true</Cfg_1_Win32>', FileText(R.Files, 'DemoTest.dproj')) > 0) and
+    (Pos('<Cfg_2_Win32>true</Cfg_2_Win32>', FileText(R.Files, 'DemoTest.dproj')) > 0), 'dproj : groupes par plateforme Win32');
+  Check((Pos('<Manifest_File>$(BDS)\bin\default_app.manifest</Manifest_File>', FileText(R.Files, 'DemoTest.dproj')) > 0) and
+    (Pos('<Icon_MainIcon>', FileText(R.Files, 'DemoTest.dproj')) > 0) and
+    (Pos('<VerInfo_IncludeVerInfo>true</VerInfo_IncludeVerInfo>', FileText(R.Files, 'DemoTest.dproj')) > 0),
+    'dproj : manifeste, icone et informations de version par defaut');
+  Check(Pos('UserTools.proj', FileText(R.Files, 'DemoTest.dproj')) > 0, 'dproj : imports d''un projet vierge');
+  Check(Pos('DCC_UsePackage', FileText(R.Files, 'DemoTest.dproj')) = 0, 'dproj : pas de liste de paquets propre a une installation');
+  Check(Pos('{$R *.res}', FileText(R.Files, 'DemoTest.dpr')) > 0, 'dpr : ressources du projet liees');
   Check(Pos('<ProjectGuid>{', FileText(R.Files, 'DemoTest.dproj')) > 0, 'dproj : GUID de projet');
   Check(Pos('%', FileText(R.Files, 'DemoTest.dproj')) = 0, 'dproj : aucun marqueur de gabarit restant');
 
@@ -374,7 +396,8 @@ begin
     R := RunProject(Request);
     Check(R.ExitCode = 0, 'projet : generation');
     Check(TFile.Exists(CallsFile) and TFile.Exists(MainFile) and TFile.Exists(DprFile) and
-      TFile.Exists(TPath.Combine(TestDir, 'DemoTest.dproj')), 'projet : les quatre fichiers sont dans le dossier du projet');
+      TFile.Exists(TPath.Combine(TestDir, 'DemoTest.dproj')) and TFile.Exists(TPath.Combine(TestDir, 'DemoTestMain.dfm')),
+      'projet : les cinq fichiers sont dans le dossier du projet');
     Check(TFile.Exists(TPath.Combine(TPath.Combine(Dir, 'out'), 'DemoClient.pas')), 'projet : les unites sont dans le dossier de sortie');
     Check(Pos('<DCC_UnitSearchPath>..\out;..\Dist;', TFile.ReadAllText(TPath.Combine(TestDir, 'DemoTest.dproj'), TEncoding.UTF8)) > 0,
       'projet : chemin de recherche relatif au dossier du projet');

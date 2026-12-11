@@ -5,8 +5,9 @@ unit OpenApiGen.TestProject;
   Produit, pour une cible qui declare testProject, un petit programme VCL qui appelle les endpoints generes :
   * <Nom>Calls.pas : table d'appels, REGENERE a chaque generation et seul compare par -check ; une entree par methode
     (cle d'endpoint, squelette JSON des parametres, appel reel, aller-retour JSON sans serveur) et la creation du client ;
-  * <Nom>.dpr, <Nom>.dproj, <Nom>Main.pas : gabarits ecrits une seule fois, jamais regeneres ni compares (on peut les
-    modifier). Les donnees saisies vivent dans testdata\<cle>.json a cote de l'executable, jamais ecrasees par le
+  * <Nom>.dpr, <Nom>.dproj, <Nom>Main.pas, <Nom>Main.dfm : gabarits ecrits une seule fois, jamais regeneres ni
+    compares (on peut les modifier). Le .dfm ne porte que le minimum de la fiche (titre, taille, position, police) :
+    les controles sont construits en code, a 96 dpi, puis mis a l'echelle de l'ecran. Les donnees saisies vivent dans testdata\<cle>.json a cote de l'executable, jamais ecrasees par le
     generateur ; la cle d'API est saisie a l'ouverture et n'est jamais ecrite.
 
   Aucune ecriture ici : le texte est rendu en memoire (OpenApiGen.Output l'encode, OpenApiGen.Project l'ecrit). }
@@ -545,7 +546,9 @@ begin
     'uses',
     '  Vcl.Forms,',
     '  %NAME%Calls in ~%NAME%Calls.pas~,',
-    '  %NAME%Main in ~%NAME%Main.pas~;',
+    '  %NAME%Main in ~%NAME%Main.pas~ {MainForm};',
+    '',
+    '{$R *.res}',
     '',
     'begin',
     '{$IFDEF DEBUG}',
@@ -559,13 +562,17 @@ begin
     'end.'], Name);
 end;
 
+// .dproj aligne sur un projet VCL vierge de Delphi 11 (ProjectVersion 19.5 ; un IDE plus recent le met a jour) :
+// groupes par configuration et par plateforme (Win32), icone, manifeste, informations de version, DPI par moniteur,
+// imports UserTools et deployproj. Seuls changent l'exe a cote du projet (testdata\ y est lu) et le chemin de
+// recherche des unites ; la liste des paquets (DCC_UsePackage), propre a chaque installation, n'est pas ecrite.
 function RenderDproj(const Name, SearchPath: string): string;
 begin
   Result := Template([
     '<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">',
     '    <PropertyGroup>',
     '        <ProjectGuid>%GUID%</ProjectGuid>',
-    '        <ProjectVersion>20.3</ProjectVersion>',
+    '        <ProjectVersion>19.5</ProjectVersion>',
     '        <FrameworkType>VCL</FrameworkType>',
     '        <Base>True</Base>',
     '        <Config Condition="~$(Config)~==~~">Debug</Config>',
@@ -573,16 +580,35 @@ begin
     '        <TargetedPlatforms>1</TargetedPlatforms>',
     '        <AppType>Application</AppType>',
     '        <MainSource>%NAME%.dpr</MainSource>',
-    '        <ProjectName Condition="~$(ProjectName)~==~~">%NAME%</ProjectName>',
+    '    </PropertyGroup>',
+    '    <PropertyGroup Condition="~$(Config)~==~Base~ or ~$(Base)~!=~~">',
+    '        <Base>true</Base>',
+    '    </PropertyGroup>',
+    '    <PropertyGroup Condition="(~$(Platform)~==~Win32~ and ~$(Base)~==~true~) or ~$(Base_Win32)~!=~~">',
+    '        <Base_Win32>true</Base_Win32>',
+    '        <CfgParent>Base</CfgParent>',
+    '        <Base>true</Base>',
     '    </PropertyGroup>',
     '    <PropertyGroup Condition="~$(Config)~==~Debug~ or ~$(Cfg_1)~!=~~">',
     '        <Cfg_1>true</Cfg_1>',
     '        <CfgParent>Base</CfgParent>',
     '        <Base>true</Base>',
     '    </PropertyGroup>',
+    '    <PropertyGroup Condition="(~$(Platform)~==~Win32~ and ~$(Cfg_1)~==~true~) or ~$(Cfg_1_Win32)~!=~~">',
+    '        <Cfg_1_Win32>true</Cfg_1_Win32>',
+    '        <CfgParent>Cfg_1</CfgParent>',
+    '        <Cfg_1>true</Cfg_1>',
+    '        <Base>true</Base>',
+    '    </PropertyGroup>',
     '    <PropertyGroup Condition="~$(Config)~==~Release~ or ~$(Cfg_2)~!=~~">',
     '        <Cfg_2>true</Cfg_2>',
     '        <CfgParent>Base</CfgParent>',
+    '        <Base>true</Base>',
+    '    </PropertyGroup>',
+    '    <PropertyGroup Condition="(~$(Platform)~==~Win32~ and ~$(Cfg_2)~==~true~) or ~$(Cfg_2_Win32)~!=~~">',
+    '        <Cfg_2_Win32>true</Cfg_2_Win32>',
+    '        <CfgParent>Cfg_2</CfgParent>',
+    '        <Cfg_2>true</Cfg_2>',
     '        <Base>true</Base>',
     '    </PropertyGroup>',
     '    <PropertyGroup Condition="~$(Base)~!=~~">',
@@ -594,10 +620,20 @@ begin
     '        <DCC_S>false</DCC_S>',
     '        <DCC_F>false</DCC_F>',
     '        <DCC_K>false</DCC_K>',
-    '        <DCC_Namespace>Vcl;Vcl.Imaging;Vcl.Touch;Vcl.Samples;Vcl.Shell;System;Xml;Data;Datasnap;Web;Soap;Winapi;System.Win;$(DCC_Namespace)</DCC_Namespace>',
+    '        <DCC_Namespace>System;Xml;Data;Datasnap;Web;Soap;Vcl;Vcl.Imaging;Vcl.Touch;Vcl.Samples;Vcl.Shell;$(DCC_Namespace)</DCC_Namespace>',
+    '        <Icon_MainIcon>$(BDS)\bin\delphi_PROJECTICON.ico</Icon_MainIcon>',
+    '        <UWP_DelphiLogo44>$(BDS)\bin\Artwork\Windows\UWP\delphi_UwpDefault_44.png</UWP_DelphiLogo44>',
+    '        <UWP_DelphiLogo150>$(BDS)\bin\Artwork\Windows\UWP\delphi_UwpDefault_150.png</UWP_DelphiLogo150>',
     '        <SanitizedProjectName>%NAME%</SanitizedProjectName>',
-    '        <Manifest_File>(None)</Manifest_File>',
-    '        <AppDPIAwarenessMode>PerMonitorV2</AppDPIAwarenessMode>',
+    '    </PropertyGroup>',
+    '    <PropertyGroup Condition="~$(Base_Win32)~!=~~">',
+    '        <DCC_Namespace>Winapi;System.Win;Data.Win;Datasnap.Win;Web.Win;Soap.Win;Xml.Win;Bde;$(DCC_Namespace)</DCC_Namespace>',
+    '        <BT_BuildType>Debug</BT_BuildType>',
+    '        <VerInfo_IncludeVerInfo>true</VerInfo_IncludeVerInfo>',
+    '        <VerInfo_Keys>CompanyName=;FileDescription=$(MSBuildProjectName);FileVersion=1.0.0.0;InternalName=;LegalCopyright=;' +
+      'LegalTrademarks=;OriginalFilename=;ProgramID=com.embarcadero.$(MSBuildProjectName);ProductName=$(MSBuildProjectName);ProductVersion=1.0.0.0;Comments=</VerInfo_Keys>',
+    '        <VerInfo_Locale>1033</VerInfo_Locale>',
+    '        <Manifest_File>$(BDS)\bin\default_app.manifest</Manifest_File>',
     '    </PropertyGroup>',
     '    <PropertyGroup Condition="~$(Cfg_1)~!=~~">',
     '        <DCC_Define>DEBUG;$(DCC_Define)</DCC_Define>',
@@ -605,18 +641,32 @@ begin
     '        <DCC_Optimize>false</DCC_Optimize>',
     '        <DCC_GenerateStackFrames>true</DCC_GenerateStackFrames>',
     '        <DCC_DebugInfoInExe>true</DCC_DebugInfoInExe>',
+    '        <DCC_RemoteDebug>true</DCC_RemoteDebug>',
+    '        <DCC_IntegerOverflowCheck>true</DCC_IntegerOverflowCheck>',
+    '        <DCC_RangeChecking>true</DCC_RangeChecking>',
+    '    </PropertyGroup>',
+    '    <PropertyGroup Condition="~$(Cfg_1_Win32)~!=~~">',
+    '        <DCC_RemoteDebug>false</DCC_RemoteDebug>',
+    '        <AppDPIAwarenessMode>PerMonitorV2</AppDPIAwarenessMode>',
     '    </PropertyGroup>',
     '    <PropertyGroup Condition="~$(Cfg_2)~!=~~">',
-    '        <DCC_Define>RELEASE;$(DCC_Define)</DCC_Define>',
     '        <DCC_LocalDebugSymbols>false</DCC_LocalDebugSymbols>',
+    '        <DCC_Define>RELEASE;$(DCC_Define)</DCC_Define>',
+    '        <DCC_SymbolReferenceInfo>0</DCC_SymbolReferenceInfo>',
     '        <DCC_DebugInformation>0</DCC_DebugInformation>',
+    '    </PropertyGroup>',
+    '    <PropertyGroup Condition="~$(Cfg_2_Win32)~!=~~">',
+    '        <AppDPIAwarenessMode>PerMonitorV2</AppDPIAwarenessMode>',
     '    </PropertyGroup>',
     '    <ItemGroup>',
     '        <DelphiCompile Include="$(MainSource)">',
     '            <MainSource>MainSource</MainSource>',
     '        </DelphiCompile>',
     '        <DCCReference Include="%NAME%Calls.pas"/>',
-    '        <DCCReference Include="%NAME%Main.pas"/>',
+    '        <DCCReference Include="%NAME%Main.pas">',
+    '            <Form>MainForm</Form>',
+    '            <FormType>dfm</FormType>',
+    '        </DCCReference>',
     '        <BuildConfiguration Include="Base">',
     '            <Key>Base</Key>',
     '        </BuildConfiguration>',
@@ -640,11 +690,14 @@ begin
     '            </Delphi.Personality>',
     '            <Platforms>',
     '                <Platform value="Win32">True</Platform>',
+    '                <Platform value="Win64">False</Platform>',
     '            </Platforms>',
     '        </BorlandProject>',
     '        <ProjectFileVersion>12</ProjectFileVersion>',
     '    </ProjectExtensions>',
     '    <Import Project="$(BDS)\Bin\CodeGear.Delphi.Targets" Condition="Exists(~$(BDS)\Bin\CodeGear.Delphi.Targets~)"/>',
+    '    <Import Project="$(APPDATA)\Embarcadero\$(BDSAPPDATABASEDIR)\$(PRODUCTVERSION)\UserTools.proj" Condition="Exists(~$(APPDATA)\Embarcadero\$(BDSAPPDATABASEDIR)\$(PRODUCTVERSION)\UserTools.proj~)"/>',
+    '    <Import Project="$(MSBuildProjectName).deployproj" Condition="Exists(~$(MSBuildProjectName).deployproj~)"/>',
     '</Project>'], Name);
   Result := StringReplace(Result, '%SEARCH%', SearchPath, []);
 end;
@@ -696,6 +749,8 @@ begin
     '',
     'implementation',
     '',
+    '{$R *.dfm}',
+    '',
     'function PrettyJson(const Text: string): string;',
     'var',
     '  Value: TJSONValue;',
@@ -712,13 +767,19 @@ begin
     '',
     'constructor TMainForm.Create(AOwner: TComponent);',
     'begin',
-    '  inherited CreateNew(AOwner);',
-    '  Caption := ~%NAME%~;',
-    '  Position := poScreenCenter;',
+    '  // le .dfm porte le titre, la position et la police ; les controles sont construits en code, a 96 dpi,',
+    '  // puis la fiche est mise a l''echelle de l''ecran',
+    '  inherited Create(AOwner);',
+    '  Font.PixelsPerInch := 96;',
+    '  Font.Name := ~Segoe UI~;',
+    '  Font.Size := 9;',
+    '  PixelsPerInch := 96;',
     '  ClientWidth := 1100;',
     '  ClientHeight := 680;',
     '  FCalls := TestCalls;',
     '  BuildControls;',
+    '  if Screen.PixelsPerInch <> 96 then',
+    '    ScaleForPPI(Screen.PixelsPerInch);',
     '  if FList.Count > 0 then',
     '  begin',
     '    FList.ItemIndex := 0;',
@@ -954,6 +1015,28 @@ begin
     'end.'], Name);
 end;
 
+// .dfm minimal de la fiche principale (texte) : titre, taille, position et police ; les controles sont construits
+// en code par <Nom>Main.pas
+function RenderDfm(const Name: string): string;
+begin
+  Result := Template([
+    'object MainForm: TMainForm',
+    '  Left = 0',
+    '  Top = 0',
+    '  Caption = ~%NAME%~',
+    '  ClientHeight = 680',
+    '  ClientWidth = 1100',
+    '  Color = clBtnFace',
+    '  Font.Charset = DEFAULT_CHARSET',
+    '  Font.Color = clWindowText',
+    '  Font.Height = -12',
+    '  Font.Name = ~Segoe UI~',
+    '  Font.Style = []',
+    '  Position = poScreenCenter',
+    '  TextHeight = 15',
+    'end'], Name);
+end;
+
 function SearchPathText(Options: TBuilderOptions): string;
 var
   Item: string;
@@ -990,7 +1073,7 @@ begin
   if not IsValidIdent(Name) then
     raise EGeneratorError.Create('E-PARAM-ILLISIBLE', Format('"%s" is not a valid project name', [Name]), '', 'testProject.name');
 
-  SetLength(Result, 4);
+  SetLength(Result, 5);
   Result[0].FileName := Name + 'Calls.pas';
   Result[0].Text := RenderCalls(Options, Client, Name, ClientUnit, JsonUnit, ModelUnit);
   Result[0].CreateOnly := False;
@@ -1003,6 +1086,9 @@ begin
   Result[3].FileName := Name + 'Main.pas';
   Result[3].Text := RenderMain(Name);
   Result[3].CreateOnly := True;
+  Result[4].FileName := Name + 'Main.dfm';
+  Result[4].Text := RenderDfm(Name);
+  Result[4].CreateOnly := True;
 end;
 
 end.

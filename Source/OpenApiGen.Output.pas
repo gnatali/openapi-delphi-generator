@@ -85,7 +85,8 @@ begin
       Result[Count + I].Dir := Importer.Options.TestProject.Dir;
       Result[Count + I].CreateOnly := TestFiles[I].CreateOnly;
       Content := TEncoding.UTF8.GetBytes(TestFiles[I].Text);
-      if WithBom and not TestFiles[I].FileName.EndsWith('.dproj') then
+      // le .dproj (XML) et le .dfm (texte ASCII) restent sans BOM
+      if WithBom and not TestFiles[I].FileName.EndsWith('.dproj') and not TestFiles[I].FileName.EndsWith('.dfm') then
         Content := TEncoding.UTF8.GetPreamble + Content;
       Result[Count + I].Bytes := Content;
     end;
