@@ -125,12 +125,14 @@
         <DCCReference Include="..\..\Gui\OpenApiGui.Prefs.pas"/>
         <DCCReference Include="..\..\Gui\OpenApiGui.Grids.pas"/>
         <DCCReference Include="..\..\Gui\OpenApiGui.Sections.pas"/>
+        <DCCReference Include="..\..\Gui\OpenApiGui.Fragments.pas"/>
         <DCCReference Include="..\..\Gui\OpenApiGui.Session.pas"/>
         <DCCReference Include="SessionTests.pas"/>
         <DCCReference Include="WizardTests.pas"/>
         <DCCReference Include="ListTests.pas"/>
         <DCCReference Include="GridTests.pas"/>
         <DCCReference Include="SectionTests.pas"/>
+        <DCCReference Include="FragmentTests.pas"/>
         <DCCReference Include="OutputTests.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>

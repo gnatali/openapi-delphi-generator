@@ -55,6 +55,7 @@ type
     FTopLine: TBevel;
     FNew, FOpen, FSave, FCheck, FGenerate: TButton;
     FMenu: TMainMenu;
+    FFragmentsItem: TMenuItem;
     FRecentMenu: TMenuItem;
     FTargetLabel: TLabel;
     FTargets: TComboBox;
@@ -152,6 +153,9 @@ type
     procedure OpenClick(Sender: TObject);
     procedure SaveClick(Sender: TObject);
     procedure CheckClick(Sender: TObject);
+    procedure FragmentsClick(Sender: TObject);
+    procedure EditFragmentClick(Sender: TObject);
+    procedure OpenFragments(const InitialFile: string);
     procedure GenerateClick(Sender: TObject);
     procedure ApplyJsonClick(Sender: TObject);
     procedure TargetChange(Sender: TObject);
@@ -185,6 +189,7 @@ type
     /// <summary>Verification visuelle (Debug seulement) : image PNG de la fiche, page et ligne choisies.</summary>
     procedure DebugShot(const FileName: string; Page, Row: Integer; const Action: string);
     procedure DebugShotNew(const Swagger, FileName: string);
+    procedure DebugShotFragments(const NodePath, FileName: string);
 {$ENDIF}
   end;
 
@@ -199,6 +204,7 @@ uses
   Vcl.Imaging.pngimage,
 {$ENDIF}
   OpenApiGen.Init,
+  OpenApiGui.FragmentForm,
   OpenApiGui.NewForm,
   OpenApiGui.Prefs;
 
@@ -840,6 +846,25 @@ begin
       Button.Tag := Length(FBindings);
       Button.OnClick := RemoveRowClick;
     end;
+    Control.Margins.Right := 2;
+  end
+  // fichiers de fragment de la cible : editeur visuel (fenetre OpenApiGui.FragmentForm)
+  else if (Field.Scope = fsTarget) and (Length(Field.Path) = 1) and (Field.Path[0] = 'responseFragments') then
+  begin
+    Side := TPanel.Create(Self);
+    Side.Parent := Row;
+    Side.Align := alRight;
+    Side.Width := 96;
+    Side.BevelOuter := bvNone;
+    Side.ShowCaption := False;
+    Button := TButton.Create(Self);
+    Button.Parent := Side;
+    Button.SetBounds(4, 2, 88, 25);
+    Button.Caption := 'Edit...';
+    Button.Hint := 'Edit the fragment file on the line of the cursor (Ctrl+R)';
+    Button.ShowHint := True;
+    Button.Tag := Length(FBindings);
+    Button.OnClick := EditFragmentClick;
     Control.Margins.Right := 2;
   end;
 
@@ -1653,6 +1678,7 @@ begin
   FCheck.Enabled := FSession.Loaded;
   FGenerate.Enabled := FSession.Loaded;
   FApplyJson.Enabled := FSession.Loaded;
+  FFragmentsItem.Enabled := FSession.Loaded and (CurrentTarget >= 0);
 
   if (not FSession.Loaded) or (CurrentTarget < 0) then
   begin
@@ -2229,6 +2255,11 @@ begin
   FMenu.Items.Add(FileMenu);
   AddItem(FileMenu, '&Verify (nothing is written)', ShortCut(VK_F6, []), CheckClick);
   AddItem(FileMenu, '&Generate the files', ShortCut(VK_F5, []), GenerateClick);
+  FileMenu := TMenuItem.Create(Self);
+  FileMenu.Caption := '&Tools';
+  FMenu.Items.Add(FileMenu);
+  FFragmentsItem := AddItem(FileMenu, '&Response fragments...', ShortCut(Ord('R'), [ssCtrl]), FragmentsClick);
+  FFragmentsItem.Enabled := False;
   Menu := FMenu;
   UpdateRecentMenu;
 end;
@@ -2280,8 +2311,48 @@ begin
   Close;
 end;
 
-procedure TMainForm.NewClick(Sender: TObject);
+procedure TMainForm.FragmentsClick(Sender: TObject);
 begin
+  OpenFragments('');
+end;
+
+// « Edit... » de responseFragments : ouvre le fichier de la ligne du curseur
+procedure TMainForm.EditFragmentClick(Sender: TObject);
+var
+  Control: TWinControl;
+  Memo: TMemo;
+  Line: string;
+  Index: Integer;
+begin
+  Control := FBindings[TComponent(Sender).Tag].Control;
+  Line := '';
+  if Control is TMemo then
+  begin
+    Memo := TMemo(Control);
+    Index := Memo.CaretPos.Y;
+    if (Index >= 0) and (Index < Memo.Lines.Count) then
+      Line := Trim(Memo.Lines[Index]);
+    if (Line = '') and (Memo.Lines.Count > 0) then
+      Line := Trim(Memo.Lines[0]);
+  end;
+  if Line <> '' then
+    OpenFragments(FSession.ResolveFile(Line))
+  else
+    OpenFragments('');
+end;
+
+// Fenetre des fragments de la cible courante ; le parametrage peut en revenir modifie (non enregistre)
+procedure TMainForm.OpenFragments(const InitialFile: string);
+begin
+  FlushEdit;
+  if (not FSession.Loaded) or (CurrentTarget < 0) then
+    Exit;
+  TFragmentForm.Execute(Self, FSession, CurrentTarget, InitialFile);
+  RefreshAll;
+  ShowValidation;
+end;
+
+procedure TMainForm.NewClick(Sender: TObject);begin
   if Confirmed then
     NewFromSwagger('');
 end;
@@ -2334,6 +2405,11 @@ end;
 procedure TMainForm.DebugShotNew(const Swagger, FileName: string);
 begin
   TNewProjectForm.DebugShot(Self, FSession, Swagger, FileName);
+end;
+
+procedure TMainForm.DebugShotFragments(const NodePath, FileName: string);
+begin
+  TFragmentForm.DebugShot(Self, FSession, CurrentTarget, NodePath, FileName);
 end;
 
 procedure TMainForm.DebugShot(const FileName: string; Page, Row: Integer; const Action: string);

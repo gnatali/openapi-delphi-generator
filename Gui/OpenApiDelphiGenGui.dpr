@@ -38,13 +38,16 @@ uses
   OpenApiGui.Grids in 'OpenApiGui.Grids.pas',
   OpenApiGui.NewForm in 'OpenApiGui.NewForm.pas',
   OpenApiGui.Sections in 'OpenApiGui.Sections.pas',
+  OpenApiGui.Fragments in 'OpenApiGui.Fragments.pas',
   OpenApiGui.Session in 'OpenApiGui.Session.pas',
+  OpenApiGui.FragmentForm in 'OpenApiGui.FragmentForm.pas' {FragmentForm},
   OpenApiGui.MainForm in 'OpenApiGui.MainForm.pas' {MainForm};
 
 {$R *.res}
 
 {$IFDEF DEBUG}
 // Verification visuelle sans clavier : OpenApiDelphiGenGui [parametrage] /shot:<png> [/page:N] [/row:N] [/do:check|msg<N>] [/newshot:<swagger>]
+// Fenetre des fragments de la premiere cible : OpenApiDelphiGenGui <parametrage> /fragshot:<png> [/node:<chemin>]
 function SwitchValue(const Name: string): string;
 var
   I: Integer;
@@ -71,6 +74,11 @@ begin
   if SwitchValue('newshot') <> '' then
   begin
     MainForm.DebugShotNew(SwitchValue('newshot'), SwitchValue('shot'));
+    Exit;
+  end;
+  if SwitchValue('fragshot') <> '' then
+  begin
+    MainForm.DebugShotFragments(SwitchValue('node'), SwitchValue('fragshot'));
     Exit;
   end;
   if SwitchValue('shot') <> '' then

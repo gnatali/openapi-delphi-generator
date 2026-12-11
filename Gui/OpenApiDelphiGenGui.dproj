@@ -144,7 +144,12 @@
         <DCCReference Include="OpenApiGui.Grids.pas"/>
         <DCCReference Include="OpenApiGui.NewForm.pas"/>
         <DCCReference Include="OpenApiGui.Sections.pas"/>
+        <DCCReference Include="OpenApiGui.Fragments.pas"/>
         <DCCReference Include="OpenApiGui.Session.pas"/>
+        <DCCReference Include="OpenApiGui.FragmentForm.pas">
+            <Form>FragmentForm</Form>
+            <FormType>dfm</FormType>
+        </DCCReference>
         <DCCReference Include="OpenApiGui.MainForm.pas">
             <Form>MainForm</Form>
         </DCCReference>

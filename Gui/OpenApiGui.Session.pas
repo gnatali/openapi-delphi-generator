@@ -10,12 +10,13 @@ unit OpenApiGui.Session;
 interface
 
 uses
-  System.SysUtils, System.Generics.Collections, System.RegularExpressions,
+  System.SysUtils, System.Generics.Collections, System.RegularExpressions, System.JSON,
   OpenApiGen.Logging,
   OpenApiGen.Selection,
   OpenApiGen.SettingsEditor,
   OpenApiGen.Project,
   OpenApiGen.Init,
+  OpenApiGui.Fragments,
   OpenApiGui.Sections;
 
 type
@@ -58,6 +59,10 @@ type
     FNamesTarget: Integer;
     FNamesTagMode: Boolean;
     FNamesValid: Boolean;
+    /// <summary>Swagger lu en JSON pour l'import de schemas (charge a la demande, vide par ReloadSwagger).</summary>
+    FSwaggerRoot: TJSONObject;
+    FSwaggerRootRead: Boolean;
+    function SwaggerRoot: TJSONObject;
     function ReadableMatch(const M: TMatch): string;
     procedure InvalidateNames;
     function BaseDir: string;
@@ -164,6 +169,40 @@ type
     /// <summary>Le formulaire de l'endpoint est modifiable : la cible liste ses endpoints et la cle y est cochee
     /// (une cible "all" n'a pas d'entrees ; coche l'endpoint pour lui en donner une).</summary>
     function EndpointEditable(Target: Integer; const Key: string): Boolean;
+
+    { Fichiers de fragment de reponses (editeur de OpenApiGui.FragmentForm). FragmentFile est un chemin complet. }
+
+    /// <summary>Chemin complet d'un chemin du parametrage (relatif a son dossier).</summary>
+    function ResolveFile(const Path: string): string;
+    /// <summary>Chemin a ecrire dans le parametrage : relatif a son dossier quand c'est possible, separateur "/".</summary>
+    function RelativeFile(const FullPath: string): string;
+    /// <summary>responseFragments de la cible, tels qu'ecrits.</summary>
+    function FragmentFiles(Target: Integer): TArray<string>;
+    /// <summary>Cibles dont responseFragments cite ce fichier (un fragment peut servir a plusieurs cibles).</summary>
+    function TargetsUsingFragment(const FragmentFile: string): TArray<Integer>;
+    /// <summary>Ajoute le fichier aux responseFragments de la cible (sans doublon) ; True si ajoute.</summary>
+    function AddFragmentToTarget(Target: Integer; const FragmentFile: string): Boolean;
+    /// <summary>Copie du schema Name du swagger (components.schemas) ; nil s'il est absent ou si le swagger est
+    /// illisible. L'appelant la libere.</summary>
+    function SwaggerSchemaJson(const Name: string): TJSONObject;
+    /// <summary>Champ "openapi" du swagger (vide s'il n'en a pas : Swagger 2.0 ou illisible).</summary>
+    function SwaggerOpenApiVersion: string;
+    procedure LoadFragment(const FragmentFile: string; Doc: TFragmentDoc);
+    /// <summary>Ecrit le fichier (Project.SaveFragmentFile) puis marque le document enregistre.</summary>
+    procedure SaveFragment(const FragmentFile: string; Doc: TFragmentDoc);
+    /// <summary>Qui utilise le schema : "cible: endpoint (mode)" pour response.schema, "cible: schemaReplacements".</summary>
+    function SchemaUsage(const FragmentFile, Name: string): TArray<string>;
+    /// <summary>Le schema est dans schemaReplacements d'une cible qui utilise ce fragment.</summary>
+    function IsReplacement(const FragmentFile, Name: string): Boolean;
+    /// <summary>Apres le renommage d'un schema du fragment : response.schema des endpoints des cibles qui utilisent
+    /// le fichier suit. Rend le nombre de valeurs changees. Un nom de schemaReplacements n'est pas change (il
+    /// designe le schema du swagger remplace) : Notes le signale.</summary>
+    function RenameSchemaRefs(const FragmentFile, OldName, NewName: string; out Notes: TArray<string>): Integer;
+    /// <summary>Schemas des autres fragments des cibles qui utilisent ce fichier.</summary>
+    function OtherFragmentSchemas(const FragmentFile: string): TArray<TNameOwner>;
+    /// <summary>Controle du fragment : references introuvables, noms en double avec un autre fragment, schemas
+    /// inutilises, fichier cite par aucune cible.</summary>
+    function CheckFragment(const FragmentFile: string; Doc: TFragmentDoc): TArray<TLogMessage>;
   end;
 
 /// <summary>Rapport lisible d'un resultat : une ligne par fichier (cible: fichier: statut), puis les messages.</summary>
@@ -236,6 +275,7 @@ end;
 
 destructor TGuiSession.Destroy;
 begin
+  FSwaggerRoot.Free;
   FNames.Free;
   FEditor.Free;
   inherited;
@@ -349,6 +389,8 @@ begin
   FSwaggerMessages := nil;
   FSchemas := nil;
   FSwaggerLoaded := False;
+  FreeAndNil(FSwaggerRoot);
+  FSwaggerRootRead := False;
   InvalidateNames;
   if (not FEditor.Loaded) or (FEditor.SwaggerFile = '') then
     Exit;
@@ -1037,6 +1079,330 @@ begin
   for Item in Choice.Keys do
     if Item = Key then
       Exit(True);
+end;
+
+{ Fichiers de fragment de reponses }
+
+function TGuiSession.ResolveFile(const Path: string): string;
+begin
+  if TPath.IsPathRooted(Path) then
+    Result := TPath.GetFullPath(Path)
+  else
+    Result := TPath.GetFullPath(TPath.Combine(BaseDir, Path.Replace('/', PathDelim)));
+end;
+
+function TGuiSession.RelativeFile(const FullPath: string): string;
+begin
+  Result := ExtractRelativePath(IncludeTrailingPathDelimiter(BaseDir), TPath.GetFullPath(FullPath));
+  if TPath.IsPathRooted(Result) then
+    Result := TPath.GetFullPath(FullPath)
+  else
+    Result := Result.Replace(PathDelim, '/');
+end;
+
+function TGuiSession.FragmentFiles(Target: Integer): TArray<string>;
+var
+  Text: string;
+  List: TList<string>;
+  Line: string;
+begin
+  Result := nil;
+  if (not FEditor.Loaded) or (Target < 0) or (Target >= TargetCount) then
+    Exit;
+  try
+    Text := FEditor.ReadField(fsTarget, Target, '', ['responseFragments'], fkList);
+  except
+    on EGeneratorError do
+      Exit;
+  end;
+  List := TList<string>.Create;
+  try
+    for Line in Text.Split([sLineBreak]) do
+      if Trim(Line) <> '' then
+        List.Add(Trim(Line));
+    Result := List.ToArray;
+  finally
+    List.Free;
+  end;
+end;
+
+function TGuiSession.TargetsUsingFragment(const FragmentFile: string): TArray<Integer>;
+var
+  T: Integer;
+  Entry, Full: string;
+  List: TList<Integer>;
+begin
+  Full := TPath.GetFullPath(FragmentFile);
+  List := TList<Integer>.Create;
+  try
+    for T := 0 to TargetCount - 1 do
+      for Entry in FragmentFiles(T) do
+        if SameText(ResolveFile(Entry), Full) then
+        begin
+          List.Add(T);
+          Break;
+        end;
+    Result := List.ToArray;
+  finally
+    List.Free;
+  end;
+end;
+
+function TGuiSession.AddFragmentToTarget(Target: Integer; const FragmentFile: string): Boolean;
+var
+  T: Integer;
+begin
+  Result := False;
+  if (not FEditor.Loaded) or (Target < 0) or (Target >= TargetCount) then
+    Exit;
+  for T in TargetsUsingFragment(FragmentFile) do
+    if T = Target then
+      Exit;
+  InvalidateNames;
+  Result := FEditor.AddToListIfAbsent(Target, 'responseFragments', RelativeFile(FragmentFile));
+end;
+
+function TGuiSession.SwaggerRoot: TJSONObject;
+var
+  Reader: IDocumentReader;
+  BaseUrl, Content: string;
+  Value: TJSONValue;
+begin
+  if not FSwaggerRootRead then
+  begin
+    FSwaggerRootRead := True;
+    if FEditor.Loaded and (FEditor.SwaggerFile <> '') then
+      try
+        Reader := TDefaultDocumentReader.Create;
+        Content := Reader.Read(SwaggerPath, BaseUrl);
+        Value := TJSONObject.ParseJSONValue(Content.TrimLeft([#$FEFF]), True, False);
+        if Value is TJSONObject then
+          FSwaggerRoot := TJSONObject(Value)
+        else
+          Value.Free;
+      except
+        on Exception do
+          FSwaggerRoot := nil; // swagger illisible : aucun schema a importer (ReloadSwagger l'explique deja)
+      end;
+  end;
+  Result := FSwaggerRoot;
+end;
+
+function TGuiSession.SwaggerSchemaJson(const Name: string): TJSONObject;
+var
+  Root: TJSONObject;
+  Value: TJSONValue;
+begin
+  Result := nil;
+  Root := SwaggerRoot;
+  if Root = nil then
+    Exit;
+  Value := Root.GetValue('components');
+  if Value is TJSONObject then
+    Value := TJSONObject(Value).GetValue('schemas')
+  else
+    Value := Root.GetValue('definitions');
+  if Value is TJSONObject then
+    Value := TJSONObject(Value).GetValue(Name)
+  else
+    Value := nil;
+  if Value is TJSONObject then
+    Result := TJSONObject(Value.Clone);
+end;
+
+function TGuiSession.SwaggerOpenApiVersion: string;
+var
+  Root: TJSONObject;
+begin
+  Result := '';
+  Root := SwaggerRoot;
+  if (Root <> nil) and (Root.GetValue('openapi') is TJSONString) then
+    Result := Root.GetValue('openapi').Value;
+end;
+
+procedure TGuiSession.LoadFragment(const FragmentFile: string; Doc: TFragmentDoc);
+var
+  Content: string;
+begin
+  try
+    Content := TFile.ReadAllText(FragmentFile, TEncoding.UTF8);
+  except
+    on E: Exception do
+      raise EGeneratorError.Create('E-FRAGMENT-MANQUANT', Format('Cannot read the fragment "%s": %s', [FragmentFile, E.Message]));
+  end;
+  Doc.LoadText(Content, TPath.GetFileName(FragmentFile));
+end;
+
+procedure TGuiSession.SaveFragment(const FragmentFile: string; Doc: TFragmentDoc);
+begin
+  SaveFragmentFile(FragmentFile, Doc.Root);
+  Doc.MarkSaved;
+end;
+
+function TGuiSession.SchemaUsage(const FragmentFile, Name: string): TArray<string>;
+var
+  T: Integer;
+  Choice: TEndpointChoice;
+  Key, Mode: string;
+  List: TList<string>;
+  Line: string;
+begin
+  List := TList<string>.Create;
+  try
+    for T in TargetsUsingFragment(FragmentFile) do
+    begin
+      Choice := FEditor.GetEndpoints(T);
+      if not Choice.All then
+        for Key in Choice.Keys do
+          try
+            if FEditor.ReadField(fsEndpoint, T, Key, ['response', 'schema'], fkString) = Name then
+            begin
+              Mode := FEditor.ReadField(fsEndpoint, T, Key, ['response', 'mode'], fkString);
+              if Mode = '' then
+                Mode := 'replace';
+              List.Add(Format('%s: %s (%s)', [TargetName(T), Key, Mode]));
+            end;
+          except
+            on EGeneratorError do
+              ; // entree illisible : ignoree ici, la verification la signale
+          end;
+      for Line in FEditor.ReadField(fsTarget, T, '', ['schemaReplacements'], fkList).Split([sLineBreak]) do
+        if Trim(Line) = Name then
+          List.Add(Format('%s: schemaReplacements', [TargetName(T)]));
+    end;
+    Result := List.ToArray;
+  finally
+    List.Free;
+  end;
+end;
+
+function TGuiSession.IsReplacement(const FragmentFile, Name: string): Boolean;
+var
+  Item: string;
+begin
+  for Item in SchemaUsage(FragmentFile, Name) do
+    if Item.EndsWith(': schemaReplacements') then
+      Exit(True);
+  Result := False;
+end;
+
+function TGuiSession.RenameSchemaRefs(const FragmentFile, OldName, NewName: string; out Notes: TArray<string>): Integer;
+var
+  T: Integer;
+  Choice: TEndpointChoice;
+  Key, Line: string;
+  List: TList<string>;
+begin
+  Result := 0;
+  List := TList<string>.Create;
+  try
+    for T in TargetsUsingFragment(FragmentFile) do
+    begin
+      Choice := FEditor.GetEndpoints(T);
+      if not Choice.All then
+        for Key in Choice.Keys do
+          try
+            if FEditor.ReadField(fsEndpoint, T, Key, ['response', 'schema'], fkString) = OldName then
+            begin
+              FEditor.WriteField(fsEndpoint, T, Key, ['response', 'schema'], fkString, [], NewName);
+              Inc(Result);
+            end;
+          except
+            on EGeneratorError do
+              ;
+          end;
+      for Line in FEditor.ReadField(fsTarget, T, '', ['schemaReplacements'], fkList).Split([sLineBreak]) do
+        if Trim(Line) = OldName then
+          List.Add(Format('%s: "%s" stays in schemaReplacements (it names the swagger schema it replaces): ' +
+            'remove it or give the fragment schema its name back', [TargetName(T), OldName]));
+    end;
+    if Result > 0 then
+      InvalidateNames;
+    Notes := List.ToArray;
+  finally
+    List.Free;
+  end;
+end;
+
+function TGuiSession.OtherFragmentSchemas(const FragmentFile: string): TArray<TNameOwner>;
+var
+  T: Integer;
+  Entry, Full, Path, Name: string;
+  Seen: TList<string>;
+  List: TList<TNameOwner>;
+  Doc: TFragmentDoc;
+  Item: TNameOwner;
+begin
+  Full := TPath.GetFullPath(FragmentFile);
+  Seen := TList<string>.Create;
+  List := TList<TNameOwner>.Create;
+  try
+    for T in TargetsUsingFragment(FragmentFile) do
+      for Entry in FragmentFiles(T) do
+      begin
+        Path := ResolveFile(Entry);
+        if SameText(Path, Full) or Seen.Contains(Path.ToLower) or not TFile.Exists(Path) then
+          Continue;
+        Seen.Add(Path.ToLower);
+        Doc := TFragmentDoc.Create;
+        try
+          try
+            LoadFragment(Path, Doc);
+            for Name in Doc.SchemaNames do
+            begin
+              Item.Name := Name;
+              Item.Owner := Entry;
+              List.Add(Item);
+            end;
+          except
+            on EGeneratorError do
+              ; // fragment illisible : la generation le signale
+          end;
+        finally
+          Doc.Free;
+        end;
+      end;
+    Result := List.ToArray;
+  finally
+    List.Free;
+    Seen.Free;
+  end;
+end;
+
+function TGuiSession.CheckFragment(const FragmentFile: string; Doc: TFragmentDoc): TArray<TLogMessage>;
+var
+  List: TList<TLogMessage>;
+  Msg: TLogMessage;
+  Name: string;
+  Used: Boolean;
+begin
+  List := TList<TLogMessage>.Create;
+  try
+    List.AddRange(Doc.CheckRefs(FSchemas, FSwaggerLoaded, OtherFragmentSchemas(FragmentFile)));
+    if Length(TargetsUsingFragment(FragmentFile)) = 0 then
+    begin
+      Msg := MakeLogMessage(llWarning, 'No target lists this file in responseFragments: the generation does not read it');
+      List.Add(Msg);
+    end
+    else
+      for Name in Doc.SchemaNames do
+      begin
+        Used := (Length(SchemaUsage(FragmentFile, Name)) > 0) or (Length(Doc.RefsTo(Name)) > 0);
+        if not Used then
+        begin
+          Msg := MakeLogMessage(llWarning,
+            Format('The schema "%s" is used by no endpoint response, no schemaReplacements and no other schema of the file', [Name]));
+          Msg.Code := 'W-FRAGMENT-ORPHELIN';
+          Msg.JsonPath := Name;
+          List.Add(Msg);
+        end;
+      end;
+    if not FSwaggerLoaded then
+      List.Add(MakeLogMessage(llInfo, 'The swagger is not loaded: references to its schemas are not checked'));
+    Result := List.ToArray;
+  finally
+    List.Free;
+  end;
 end;
 
 end.

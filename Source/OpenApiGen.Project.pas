@@ -10,7 +10,7 @@ unit OpenApiGen.Project;
 interface
 
 uses
-  System.SysUtils,
+  System.SysUtils, System.JSON,
   OpenApiGen.Logging,
   OpenApiGen.Engine,
   OpenApiGen.Init;
@@ -140,10 +140,18 @@ function RunInit(const Request: TInitRequest): TInitResult;
 
 function FileStatusText(Status: TFileStatus): string;
 
+/// <summary>Document de fragment de reponses vide (enveloppe ecrite par l'amorcage) : openapi (OpenApiVersion, ou
+/// "3.0.3" si vide), info, paths, components.schemas. L'appelant le libere.</summary>
+function NewFragmentDocument(const OpenApiVersion: string = ''): TJSONObject;
+
+/// <summary>Ecrit un fichier de fragment de reponses (editeur de l'interface) : UTF-8 sans BOM, CRLF, forme de
+/// FormatJson ; le dossier est cree au besoin. Leve EGeneratorError (E-ECRITURE).</summary>
+procedure SaveFragmentFile(const FileName: string; Doc: TJSONValue);
+
 implementation
 
 uses
-  System.Classes, System.IOUtils, System.JSON, System.StrUtils, System.Generics.Collections,
+  System.Classes, System.IOUtils, System.StrUtils, System.Generics.Collections,
   OpenApiGen.Options,
   OpenApiGen.Output,
   OpenApiGen.Responses,
@@ -161,6 +169,42 @@ begin
     fsWritten: Result := 'written';
   else
     Result := 'unchanged';
+  end;
+end;
+
+function NewFragmentDocument(const OpenApiVersion: string): TJSONObject;
+var
+  Info, Components: TJSONObject;
+begin
+  Result := TJSONObject.Create;
+  if OpenApiVersion <> '' then
+    Result.AddPair('openapi', OpenApiVersion)
+  else
+    Result.AddPair('openapi', '3.0.3');
+  Info := TJSONObject.Create;
+  Info.AddPair('title', 'Response fragment');
+  Info.AddPair('version', '1');
+  Result.AddPair('info', Info);
+  Result.AddPair('paths', TJSONObject.Create);
+  Components := TJSONObject.Create;
+  Components.AddPair('schemas', TJSONObject.Create);
+  Result.AddPair('components', Components);
+end;
+
+procedure SaveFragmentFile(const FileName: string; Doc: TJSONValue);
+var
+  Dir: string;
+begin
+  try
+    Dir := TPath.GetDirectoryName(TPath.GetFullPath(FileName));
+    if (Dir <> '') and not TDirectory.Exists(Dir) then
+      TDirectory.CreateDirectory(Dir);
+    WriteJsonFile(FileName, Doc);
+  except
+    on E: EGeneratorError do
+      raise;
+    on E: Exception do
+      raise EGeneratorError.Create('E-ECRITURE', Format('Cannot write the fragment "%s": %s', [FileName, E.Message]));
   end;
 end;
 
@@ -474,7 +518,6 @@ var
   HasNames, HasResponse, FragmentChanged: Boolean;
   FragSchemas: TJSONObject;
   Components: TJSONValue;
-  Info: TJSONObject;
 
   procedure Plus(const Text: string);
   begin
@@ -625,19 +668,10 @@ begin
         try
           if TFile.Exists(FragmentPath) then
             FragmentDoc := ReadJsonObject(Reader, FragmentPath, 'fragment')
+          else if Edited.GetValue('openapi') is TJSONString then
+            FragmentDoc := NewFragmentDocument(TJSONString(Edited.GetValue('openapi')).Value)
           else
-          begin
-            FragmentDoc := TJSONObject.Create;
-            if Edited.GetValue('openapi') is TJSONString then
-              FragmentDoc.AddPair('openapi', TJSONString(Edited.GetValue('openapi')).Value)
-            else
-              FragmentDoc.AddPair('openapi', '3.0.3');
-            Info := TJSONObject.Create;
-            Info.AddPair('title', 'Response fragment');
-            Info.AddPair('version', '1');
-            FragmentDoc.AddPair('info', Info);
-            FragmentDoc.AddPair('paths', TJSONObject.Create);
-          end;
+            FragmentDoc := NewFragmentDocument;
           Components := FragmentDoc.GetValue('components');
           if not (Components is TJSONObject) then
           begin

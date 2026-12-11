@@ -50,12 +50,14 @@ uses
   OpenApiGui.Prefs in '..\..\Gui\OpenApiGui.Prefs.pas',
   OpenApiGui.Grids in '..\..\Gui\OpenApiGui.Grids.pas',
   OpenApiGui.Sections in '..\..\Gui\OpenApiGui.Sections.pas',
+  OpenApiGui.Fragments in '..\..\Gui\OpenApiGui.Fragments.pas',
   OpenApiGui.Session in '..\..\Gui\OpenApiGui.Session.pas',
   SessionTests in 'SessionTests.pas',
   WizardTests in 'WizardTests.pas',
   ListTests in 'ListTests.pas',
   GridTests in 'GridTests.pas',
   SectionTests in 'SectionTests.pas',
+  FragmentTests in 'FragmentTests.pas',
   OutputTests in 'OutputTests.pas';
 
 function LoadOptions(const ConfigPath: string): TBuilderOptions;
@@ -217,6 +219,7 @@ begin
     RunListTests;
     RunGridTests;
     RunSectionTests;
+    RunFragmentTests;
     RunOutputTests;
   except
     on E: Exception do
