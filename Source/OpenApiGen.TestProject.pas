@@ -262,14 +262,15 @@ begin
   SB.Append(cCrLf);
 end;
 
-procedure EmitRun(SB: TStringBuilder; Index: Integer; const ClientType: string; Service: TMetaService; Method: TMetaMethod);
+procedure EmitRun(SB: TStringBuilder; Index: Integer; const ClientType, ConverterType: string; Service: TMetaService;
+  Method: TMetaMethod);
 var
   I: Integer;
   Args, Call: string;
 begin
   Line(SB, Format('function Run%d(const Client: %s; const Input: TJSONObject): string;', [Index, ClientType]));
   Line(SB, 'var');
-  Line(SB, '  Converter: TJsonConverter;');
+  Line(SB, '  Converter: ' + ConverterType + ';');
   if Method.Params.Count > 0 then
     Line(SB, '  V: TJSONValue;');
   for I := 0 to Method.Params.Count - 1 do
@@ -278,7 +279,7 @@ begin
     Line(SB, Format('  R: %s;', [Method.ReturnType.TypeName]));
   Line(SB, 'begin');
   Line(SB, '  Result := '''';');
-  Line(SB, '  Converter := TJsonConverter.Create;');
+  Line(SB, '  Converter := ' + ConverterType + '.Create;');
   Line(SB, '  try');
   for I := 0 to Method.Params.Count - 1 do
     Line(SB, Format('    P%d := Default(%s);', [I, Method.Params[I].ParamType.TypeName]));
@@ -346,13 +347,13 @@ begin
   Line(SB, '      end;');
 end;
 
-procedure EmitRoundTrip(SB: TStringBuilder; Index: Integer; Method: TMetaMethod);
+procedure EmitRoundTrip(SB: TStringBuilder; Index: Integer; const ConverterType: string; Method: TMetaMethod);
 var
   I: Integer;
 begin
   Line(SB, Format('function RoundTrip%d(const Input: TJSONObject): string;', [Index]));
   Line(SB, 'var');
-  Line(SB, '  Converter: TJsonConverter;');
+  Line(SB, '  Converter: ' + ConverterType + ';');
   Line(SB, '  Output: TJSONObject;');
   if (Method.Params.Count > 0) or (Method.ReturnType <> nil) then
     Line(SB, '  V: TJSONValue;');
@@ -361,7 +362,7 @@ begin
   if Method.ReturnType <> nil then
     Line(SB, Format('  R: %s;', [Method.ReturnType.TypeName]));
   Line(SB, 'begin');
-  Line(SB, '  Converter := TJsonConverter.Create;');
+  Line(SB, '  Converter := ' + ConverterType + '.Create;');
   Line(SB, '  try');
   Line(SB, '    Output := TJSONObject.Create;');
   Line(SB, '    try');
@@ -482,8 +483,8 @@ begin
           begin
             Inc(Index);
             Line(SB, '// ' + Service.ServiceName + '.' + Method.CodeName + ' : ' + MethodKey(Method));
-            EmitRun(SB, Index, Client.InterfaceName, Service, Method);
-            EmitRoundTrip(SB, Index, Method);
+            EmitRun(SB, Index, Client.InterfaceName, Options.ClassNames.JsonConverter, Service, Method);
+            EmitRoundTrip(SB, Index, Options.ClassNames.JsonConverter, Method);
             Entries.Add(Format('  Result[%d].Key := %s;' + cCrLf + '  Result[%d].DataFile := %s;' + cCrLf +
               '  Result[%d].Service := %s;' + cCrLf + '  Result[%d].Method := %s;' + cCrLf +
               '  Result[%d].Template := %s;' + cCrLf + '  Result[%d].Run := Run%d;' + cCrLf +

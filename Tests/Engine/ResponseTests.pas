@@ -249,6 +249,45 @@ begin
     and (FirstError(R) = 'E-MAPPING-INUTILE'), 'schemaReplacements : nom absent du document = E-MAPPING-INUTILE');
 end;
 
+// replace sur une reponse sans corps, replace vers un schema du document, $ref compares par le nom du schema vise
+procedure TestReplaceExtensions;
+var
+  R: TGenResult;
+  Client, Dtos, Frg: string;
+begin
+  // Reponse 200 decrite sans corps : replace lui donne le corps JSON du fragment
+  Check(Adapt(Doc(BasePaths + ',''/n'':{''get'':{''operationId'':''getN'',''responses'':{''200'':{''description'':''ok''}}}}', BaseDoc),
+    [Frag('''A2'':{''type'':''object'',''properties'':{''id'':{''type'':''integer''}}}')],
+    [Resp('GET /n', 'A2', rmReplace)], [], R, ['GET /n']), 'replace sans corps : generation');
+  Client := FileText(R.Files, 'DemoClient.pas');
+  Check((Pos('function GetN: TA2;', Client) > 0) and (Pos('Converter.TA2FromJson(Response.ContentAsString)', Client) > 0),
+    'replace sans corps : la methode renvoie le schema du fragment');
+  Check(not Adapt(Doc(BasePaths + ',''/n'':{''get'':{''operationId'':''getN'',''responses'':{''200'':{''description'':''ok''}}}}', BaseDoc),
+    [Frag('''A2'':{''type'':''object'',''properties'':{''id'':{''type'':''integer''}}}')],
+    [Resp('GET /n', 'A2', rmEnrich)], [], R, ['GET /n']) and (FirstError(R) = 'E-REPONSE-INTROUVABLE'),
+    'enrich sans corps : E-REPONSE-INTROUVABLE');
+
+  // replace vers un schema du document, sans copie dans le fragment
+  Check(Adapt(Doc(BasePaths, BaseDoc), [Frag('''X'':{''type'':''object''}')], [Resp('GET /a', 'C', rmReplace)], [], R, ['GET /a']),
+    'replace vers un schema du document : generation');
+  Client := FileText(R.Files, 'DemoClient.pas');
+  Check((Pos('function GetA: TC;', Client) > 0) and (Pos('TA = class', FileText(R.Files, 'DemoDtos.pas')) = 0),
+    'replace vers un schema du document : la methode le renvoie');
+  Check(not Adapt(Doc(BasePaths, BaseDoc), [Frag('''X'':{''type'':''object''}')], [Resp('GET /b', 'C', rmEnrich)], [], R, ['GET /b'])
+    and (FirstError(R) = 'E-REPONSE-INTROUVABLE'), 'enrich vers un schema du document seul : E-REPONSE-INTROUVABLE');
+
+  // Un fragment D dont le $ref vise C2 et non C n'a pas la structure du D du document
+  Frg := '''A2'':{''type'':''object'',''properties'':{''d'':{''$ref'':''#/components/schemas/D''}}},' +
+    '''D'':{''type'':''object'',''properties'':{''c'':{''$ref'':''#/components/schemas/C2''}}},' +
+    '''C2'':{''type'':''object'',''properties'':{''z'':{''type'':''string''}}}';
+  Check(not Adapt(Doc(BasePaths, BaseDoc), [Frag(Frg)], [Resp('GET /a', 'A2', rmReplace)], [], R, ['GET /a'])
+    and (FirstError(R) = 'E-COLLISION'), '$ref vers un autre schema : E-COLLISION sans schemaReplacements');
+  Check(Adapt(Doc(BasePaths, BaseDoc), [Frag(Frg)], [Resp('GET /a', 'A2', rmReplace)], ['D'], R, ['GET /a', 'GET /d']),
+    '$ref vers un autre schema : schemaReplacements, generation');
+  Dtos := FileText(R.Files, 'DemoDtos.pas');
+  Check((Pos('property C: TC2', Dtos) > 0) and (Pos('TC = class', Dtos) = 0), '$ref vers un autre schema : le D du fragment est utilise');
+end;
+
 // Substitution de type (D44) : un schema partage par un parametre, un corps et une reponse est remplace partout
 procedure TestTypeSubstitution;
 const
@@ -432,6 +471,7 @@ begin
   TestSharedAndOrphan;
   TestEnrich;
   TestReplacementsAndCollisions;
+  TestReplaceExtensions;
   TestTypeSubstitution;
   TestErrors;
   TestSettingsKeys;

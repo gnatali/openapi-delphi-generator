@@ -170,6 +170,18 @@ begin
         Describe(List[S].Fields[F], 'Schemas that you declare yourself instead of generating them', '', '', gsSchema)
       else if Key = 'clientConfig.constructorParams' then
         Describe(List[S].Fields[F], 'Parameters of the client constructor', 'Name', 'Type', gsNone)
+      else if Key = 'classes.restService' then
+        Describe(List[S].Fields[F], 'Class every service derives from. Empty = TRestService', '', '', gsNone)
+      else if Key = 'classes.restServiceBase' then
+        Describe(List[S].Fields[F], 'Ancestor of that class, written by hand (overrides CheckError for every service). ' +
+          'Empty = TCustomRestService', '', '', gsNone)
+      else if Key = 'classes.restServiceUnit' then
+        Describe(List[S].Fields[F], 'Unit of the hand-written ancestor, added to the client unit uses', '', '', gsNone)
+      else if Key = 'classes.jsonConverter' then
+        Describe(List[S].Fields[F], 'Name of the generated JSON converter. Empty = TJsonConverter', '', '', gsNone)
+      else if Key = 'externalTypes' then
+        Describe(List[S].Fields[F], 'Array types (stringArray) or list classes (stringList) declared by hand in a model ' +
+          'unit uses: not generated, their JSON converters are', '', '', gsNone)
       else if Key = 'clientConfig.args' then
         Describe(List[S].Fields[F], 'Arguments given to the configuration constructor: a parameter or a Pascal literal',
           'param or literal', 'Value', gsNone)
@@ -223,7 +235,7 @@ begin
     Field('Client unit uses', fsTarget, ['uses', 'client'], fkList, 'API.Types', [], []),
     Field('Model unit uses', fsTarget, ['uses', 'model'], fkList, 'API.Types', [], []),
     Field('JSON unit uses', fsTarget, ['uses', 'json'], fkList, 'API.Types', [], []),
-    Field('External array types', fsTarget, ['externalTypes'], fkList, 'stringArray', [], []),
+    Field('External array and list types', fsTarget, ['externalTypes'], fkList, 'stringArray', [], []),
     Field('Dictionary key types', fsTarget, ['keyTypes'], fkTable, 'Schema.property=Integer', [], [])]);
   Add;
 
@@ -251,7 +263,11 @@ begin
     Field('Constructor parameters', fsTarget, ['clientConfig', 'constructorParams'], fkPairArray, 'pURL=String', [],
       ['name', 'type']),
     Field('Config constructor arguments', fsTarget, ['clientConfig', 'args'], fkKeyedArray, 'param=pURL', [],
-      ['param', 'literal'])]);
+      ['param', 'literal']),
+    Field('Service base class', fsTarget, ['classes', 'restService'], fkString, 'TMyRestService', [], []),
+    Field('Its hand-written ancestor', fsTarget, ['classes', 'restServiceBase'], fkString, 'TMyRestBase', [], []),
+    Field('Ancestor unit', fsTarget, ['classes', 'restServiceUnit'], fkString, 'My.Rest', [], []),
+    Field('JSON converter class', fsTarget, ['classes', 'jsonConverter'], fkString, 'TMyJsonConverter', [], [])]);
   Add;
 
   S.Caption := 'CheckError';

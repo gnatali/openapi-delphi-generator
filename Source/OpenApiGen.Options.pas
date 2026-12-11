@@ -249,6 +249,27 @@ type
     property IsValide: Boolean read FIsValide write FIsValide;
   end;
 
+  /// <summary>Noms des classes de base generees et classe ecrite a la main dont derive la classe de service (cle
+  /// classes du parametrage). Les valeurs par defaut donnent la sortie historique.</summary>
+  TClassNameOptions = class
+  private
+    FRestService: string;
+    FRestServiceBase: string;
+    FRestServiceUnit: string;
+    FJsonConverter: string;
+  public
+    constructor Create;
+    /// <summary>Classe dont derivent les services (defaut TRestService).</summary>
+    property RestService: string read FRestService write FRestService;
+    /// <summary>Ancetre de cette classe (defaut TCustomRestService) : une classe ecrite a la main peut y redefinir
+    /// CheckError pour tous les services.</summary>
+    property RestServiceBase: string read FRestServiceBase write FRestServiceBase;
+    /// <summary>Unite de RestServiceBase, ajoutee a la clause uses de l'unite du client.</summary>
+    property RestServiceUnit: string read FRestServiceUnit write FRestServiceUnit;
+    /// <summary>Convertisseur JSON (defaut TJsonConverter).</summary>
+    property JsonConverter: string read FJsonConverter write FJsonConverter;
+  end;
+
   /// <summary>Mini projet de test (jalon M10, D11 et D34) : programme VCL qui appelle les endpoints generes. Actif
   /// quand Dir est renseigne ; sans Dir, rien n'est produit et la sortie historique est inchangee.</summary>
   TTestProjectOptions = class
@@ -304,6 +325,7 @@ type
 
   TBuilderOptions = class
   private
+    FClassNames: TClassNameOptions;
     FTestProject: TTestProjectOptions;
     FClientConfig: TClientConfigOptions;
     FCheckErrors: TCheckErrorOptions;
@@ -328,6 +350,7 @@ type
     property UsedUnits: TUsesOptions read FUses;
     property DocumentUrl: string read FDocumentUrl write FDocumentUrl;
     property ClientConfig: TClientConfigOptions read FClientConfig;
+    property ClassNames: TClassNameOptions read FClassNames;
     property CheckErrors: TCheckErrorOptions read FCheckErrors;
     property TestProject: TTestProjectOptions read FTestProject;
     property DtoOptions: TDtoOptions read FDtoOptions;
@@ -545,6 +568,16 @@ begin
   Result := FConfigClass <> '';
 end;
 
+{ TClassNameOptions }
+
+constructor TClassNameOptions.Create;
+begin
+  inherited Create;
+  FRestService := 'TRestService';
+  FRestServiceBase := 'TCustomRestService';
+  FJsonConverter := 'TJsonConverter';
+end;
+
 { TTestProjectOptions }
 
 function TTestProjectOptions.Active: Boolean;
@@ -617,6 +650,7 @@ constructor TBuilderOptions.Create;
 begin
   inherited Create;
   FClientConfig := TClientConfigOptions.Create;
+  FClassNames := TClassNameOptions.Create;
   FTestProject := TTestProjectOptions.Create;
   FCheckErrors := TCheckErrorOptions.Create;
   FDtoOptions := TDtoOptions.Create;
@@ -631,6 +665,7 @@ destructor TBuilderOptions.Destroy;
 begin
   FCheckErrors.Free;
   FTestProject.Free;
+  FClassNames.Free;
   FClientConfig.Free;
   FUses.Free;
   FOutput.Free;

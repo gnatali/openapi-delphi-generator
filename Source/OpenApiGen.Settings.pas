@@ -112,6 +112,12 @@ type
     ClientConfigIsValide: Boolean;
     ClientConfigParams: TArray<TClientConfigParam>;
     ClientConfigArgs: TArray<TClientConfigArg>;
+    /// <summary>Noms des classes de base generees et ancetre ecrit a la main des services (cle classes) ; vide :
+    /// valeur par defaut des options.</summary>
+    ClassRestService: string;
+    ClassRestServiceBase: string;
+    ClassRestServiceUnit: string;
+    ClassJsonConverter: string;
     /// <summary>CheckError par service (M8b).</summary>
     CheckErrors: TArray<TCheckErrorSetting>;
     EndpointNames: TArray<TEndpointNameSettings>;
@@ -251,6 +257,14 @@ begin
       Result.ClientConfig.Params := Target.ClientConfigParams;
       Result.ClientConfig.Args := Target.ClientConfigArgs;
     end;
+    if Target.ClassRestService <> '' then
+      Result.ClassNames.RestService := Target.ClassRestService;
+    if Target.ClassRestServiceBase <> '' then
+      Result.ClassNames.RestServiceBase := Target.ClassRestServiceBase;
+    if Target.ClassRestServiceUnit <> '' then
+      Result.ClassNames.RestServiceUnit := Target.ClassRestServiceUnit;
+    if Target.ClassJsonConverter <> '' then
+      Result.ClassNames.JsonConverter := Target.ClassJsonConverter;
     for CheckSetting in Target.CheckErrors do
     begin
       CheckEntry := TCheckErrorEntry.Create;
@@ -512,6 +526,34 @@ begin
   end;
 end;
 
+// classes : noms du convertisseur JSON et de la classe des services, ancetre ecrit a la main de cette classe
+procedure ReadClasses(Target: TTargetSettings; Value: TJSONValue; const Path: string);
+var
+  Obj: TJSONObject;
+
+  function ReadIdent(const Key: string; Dotted: Boolean): string;
+  begin
+    Result := GetString(Obj, Path, Key, False);
+    if Result = '' then
+      Exit;
+    if Dotted and not IsDottedIdent(Result) then
+      Fail('E-PARAM-ILLISIBLE', Format('"%s" is not a unit name', [Join(Path, Key)]), Join(Path, Key));
+    if not Dotted and not IsValidIdent(Result) then
+      Fail('E-PARAM-ILLISIBLE', Format('"%s" is not a class name', [Join(Path, Key)]), Join(Path, Key));
+  end;
+
+begin
+  Obj := AsObject(Value, Path);
+  CheckKeys(Obj, Path, ['restService', 'restServiceBase', 'restServiceUnit', 'jsonConverter']);
+  Target.ClassRestService := ReadIdent('restService', False);
+  Target.ClassRestServiceBase := ReadIdent('restServiceBase', False);
+  Target.ClassRestServiceUnit := ReadIdent('restServiceUnit', True);
+  Target.ClassJsonConverter := ReadIdent('jsonConverter', False);
+  if (Target.ClassRestService <> '') and SameText(Target.ClassRestService, Target.ClassRestServiceBase) then
+    Fail('E-PARAM-ILLISIBLE', Format('"%s" and "restServiceBase" must differ', [Join(Path, 'restService')]),
+      Join(Path, 'restService'));
+end;
+
 // checkError (M8b) : { "Service": { exception, unit, statuses: {"502": "texte"}, default } }
 procedure ReadCheckError(Target: TTargetSettings; Value: TJSONValue; const Path: string);
 var
@@ -680,12 +722,14 @@ begin
 
       if Seen.ContainsKey(Normalized) then
         raise EGeneratorError.Create('E-ENDPOINT-DOUBLON', Format('Endpoint listed twice in target "%s"', [Target.Name]), Normalized, Join(ItemPath, 'key'));
-      if Logical.TryGetValue(LogicalKey(Normalized), Other) then
+      // meme cle logique : melange de versions seulement si les versions different ; a version egale, les chemins
+      // ne different que par le nom d'un parametre ({id}, {numero}) et sont deux endpoints distincts de l'API
+      if Logical.TryGetValue(LogicalKey(Normalized), Other) and (KeyVersion(Other) <> KeyVersion(Normalized)) then
         raise EGeneratorError.Create('E-VERSION-MELANGEE',
           Format('Endpoints "%s" and "%s" have the same logical key in target "%s"', [Other, Normalized, Target.Name]),
           Normalized, Join(ItemPath, 'key'));
       Seen.Add(Normalized, '');
-      Logical.Add(LogicalKey(Normalized), Normalized);
+      Logical.AddOrSetValue(LogicalKey(Normalized), Normalized);
       Keys.Add(Normalized);
       NameSettings := Default(TEndpointNameSettings);
       NameSettings.Key := Normalized;
@@ -742,7 +786,7 @@ var
   I: Integer;
   GuidPath: string;
 begin
-  CheckKeys(Obj, Path, ['name', 'outputDir', 'units', 'output', 'uses', 'interfaceGuids', 'responseFragments', 'schemaReplacements', 'names', 'keyTypes', 'externalTypes', 'clientConfig', 'checkError', 'maxUrlLength', 'testProject', 'endpoints']);
+  CheckKeys(Obj, Path, ['name', 'outputDir', 'units', 'output', 'uses', 'interfaceGuids', 'responseFragments', 'schemaReplacements', 'names', 'keyTypes', 'externalTypes', 'clientConfig', 'classes', 'checkError', 'maxUrlLength', 'testProject', 'endpoints']);
   Target.Name := GetString(Obj, Path, 'name', True);
   Target.OutputDir := GetString(Obj, Path, 'outputDir', True);
 
@@ -815,6 +859,8 @@ begin
   end;
   if Obj.GetValue('clientConfig') <> nil then
     ReadClientConfig(Target, Obj.GetValue('clientConfig'), Join(Path, 'clientConfig'));
+  if Obj.GetValue('classes') <> nil then
+    ReadClasses(Target, Obj.GetValue('classes'), Join(Path, 'classes'));
   if Obj.GetValue('checkError') <> nil then
     ReadCheckError(Target, Obj.GetValue('checkError'), Join(Path, 'checkError'));
   if Obj.GetValue('testProject') <> nil then

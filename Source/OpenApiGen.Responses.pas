@@ -101,6 +101,7 @@ type
     procedure PutRootSchema(const Name: string; Value: TJSONObject);
     function FindOperation(const Key: string): TJSONObject;
     function FindResponseMedia(Operation: TJSONObject): TJSONObject;
+    function AddResponseMedia(Operation: TJSONObject): TJSONObject;
     procedure SetResponseRef(Media: TJSONObject; const Name: string);
     procedure MergeInto(Target, Frag: TJSONObject; const Path: string);
     function Enrich(Base, Frag: TJSONObject; const Path: string): TJSONObject;
@@ -323,8 +324,10 @@ begin
       TypeText := '';
       if Prop is TJSONObject then
       begin
+        // le nom du schema vise fait partie du type : un fragment dont les $ref visent d'autres schemas que ceux du
+        // document n'a pas la meme structure (sinon il serait dedoublonne et ses $ref perdus sans message)
         if RefName(Prop) <> '' then
-          TypeText := '$ref'
+          TypeText := '$ref:' + RefName(Prop)
         else
         begin
           TypeText := StrOf(TJSONObject(Prop), 'type');
@@ -336,7 +339,7 @@ begin
             if TJSONObject(Prop).GetValue('items') is TJSONObject then
               Items := TJSONObject(TJSONObject(Prop).GetValue('items'));
             if RefName(Items) <> '' then
-              TypeText := 'array<$ref>'
+              TypeText := 'array<$ref:' + RefName(Items) + '>'
             else if Items <> nil then
               TypeText := 'array<' + StrOf(Items, 'type') + '>';
           end;
@@ -532,6 +535,42 @@ begin
   end;
 end;
 
+// replace sur une reponse 2xx decrite sans corps JSON (seulement "description") : la premiere reponse 2xx ecrite
+// dans l'operation (pas une reponse partagee de components.responses) recoit un corps application/json, que
+// SetResponseRef fait ensuite pointer sur le schema du fragment. nil si l'operation n'a aucune reponse 2xx propre.
+function TAdapter.AddResponseMedia(Operation: TJSONObject): TJSONObject;
+var
+  Responses: TJSONValue;
+  Response: TJSONObject;
+  Content: TJSONObject;
+  I: Integer;
+begin
+  Result := nil;
+  Responses := Operation.GetValue('responses');
+  if not (Responses is TJSONObject) then
+    Exit;
+  for I := 0 to TJSONObject(Responses).Count - 1 do
+  begin
+    if not TJSONObject(Responses).Pairs[I].JsonString.Value.StartsWith('2') then
+      Continue;
+    if not (TJSONObject(Responses).Pairs[I].JsonValue is TJSONObject) then
+      Continue;
+    Response := TJSONObject(TJSONObject(Responses).Pairs[I].JsonValue);
+    if StrOf(Response, '$ref') <> '' then
+      Continue;
+    if Response.GetValue('content') is TJSONObject then
+      Content := TJSONObject(Response.GetValue('content'))
+    else
+    begin
+      Content := TJSONObject.Create;
+      SetMember(Response, 'content', Content);
+    end;
+    Result := TJSONObject.Create;
+    SetMember(Content, 'application/json', Result);
+    Exit;
+  end;
+end;
+
 procedure TAdapter.SetResponseRef(Media: TJSONObject; const Name: string);
 var
   Ref: TJSONObject;
@@ -687,10 +726,21 @@ begin
   if Operation = nil then
     Exit; // E-ENDPOINT-DISPARU sera signale par la selection
   Media := FindResponseMedia(Operation);
+  // replace : une reponse 2xx sans corps JSON en recoit un (enrich exige un schema a enrichir)
+  if (Media = nil) and (Item.Mode = rmReplace) then
+    Media := AddResponseMedia(Operation);
   if Media = nil then
     Fail('E-REPONSE-INTROUVABLE', 'The endpoint has no 2xx response with a JSON body to adapt', Item.Key);
   if not FFragSchemas.TryGetValue(Item.Schema, Frag) then
+  begin
+    // replace vers un schema du document (une liste ramenee a son element, par exemple) : pas de copie a faire
+    if (Item.Mode = rmReplace) and (RootSchema(Item.Schema) <> nil) then
+    begin
+      SetResponseRef(Media, Item.Schema);
+      Exit;
+    end;
     Fail('E-REPONSE-INTROUVABLE', Format('The schema "%s" is not in the fragments', [Item.Schema]), Path);
+  end;
 
   if Item.Mode = rmReplace then
   begin

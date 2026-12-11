@@ -92,6 +92,8 @@ begin
   Check(LogicalKey('GET /escaliers/{a}') = 'GET /escaliers/{}', 'cle logique d''un swagger edite');
   Check(LogicalKey('GET /api/latest/x') = 'GET /x', 'cle logique : latest');
   Check(LogicalKey('GET /api/other/x') = 'GET /api/other/x', 'cle logique : seuls v1 v2 v3 latest sont retires');
+  Check((KeyVersion('GET /api/V2/x') = 'v2') and (KeyVersion('GET /api/latest/x') = 'latest') and (KeyVersion('GET /api/x/{id}') = '') and
+    (KeyVersion('GET /x') = ''), 'version d''une cle');
 end;
 
 procedure TestSelection;
@@ -164,6 +166,11 @@ begin
     'E-ENDPOINT-DOUBLON|targets[0].endpoints[1].key', 'meme endpoint deux fois : E-ENDPOINT-DOUBLON');
   Check(SettingsCode('{''version'':1,''swagger'':''s.json'',''targets'':[{''name'':''A'',''outputDir'':''o'',''endpoints'':[{''key'':''GET /api/v2/x/{id}''},{''key'':''GET /api/v3/x/{name}''}]}]}') =
     'E-VERSION-MELANGEE|targets[0].endpoints[1].key', 'meme cle logique en V2 et V3 : E-VERSION-MELANGEE');
+  // meme cle logique et meme version : deux endpoints de l'API qui ne different que par le nom d'un parametre
+  Check(SettingsCode('{''version'':1,''swagger'':''s.json'',''targets'':[{''name'':''A'',''outputDir'':''o'',''endpoints'':[{''key'':''PUT /api/x/{id}''},{''key'':''PUT /api/x/{numero}''}]}]}') = '',
+    'meme cle logique, meme version : accepte');
+  Check(SettingsCode('{''version'':1,''swagger'':''s.json'',''targets'':[{''name'':''A'',''outputDir'':''o'',''endpoints'':[{''key'':''PUT /api/v2/x/{id}''},{''key'':''PUT /api/v2/x/{n}''},{''key'':''PUT /api/v3/x/{id}''}]}]}') =
+    'E-VERSION-MELANGEE|targets[0].endpoints[2].key', 'meme cle logique : une autre version reste E-VERSION-MELANGEE');
   // D17 revisee : plusieurs cibles peuvent partager des endpoints
   Check(SettingsCode('{''version'':1,''swagger'':''s.json'',''targets'':[{''name'':''A'',''outputDir'':''o'',''endpoints'':[{''key'':''GET /a''}]},{''name'':''B'',''outputDir'':''p'',''endpoints'':[{''key'':''GET /a''}]}]}') = '',
     'un endpoint dans deux cibles : accepte');

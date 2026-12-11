@@ -304,7 +304,7 @@ begin
   for Name in Options.DtoOptions.KeyTypes.UnusedRequired do
     Report(Format('keyTypes: the entry "%s" is never used by the generated code', [Name]), '', 'keyTypes.' + Name);
   for Name in Options.DtoOptions.ExternalTypes.UnusedRequired do
-    Report(Format('externalTypes: "%s" is not an array type of the generated model', [Name]), '', 'externalTypes.' + Name);
+    Report(Format('externalTypes: "%s" is not an array or list type of the generated model', [Name]), '', 'externalTypes.' + Name);
   for Pair in Options.ServiceOptions.EndpointNames do
     for Name in Pair.Value.UnusedParams do
       Report(Format('The parameter "%s" is not a parameter of this endpoint', [Name]), Pair.Key, 'params.' + Name);

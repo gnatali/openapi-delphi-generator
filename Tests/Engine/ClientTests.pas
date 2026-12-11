@@ -26,10 +26,17 @@ const
     '''/pets'':{''get'':{''tags'':[''pets''],''operationId'':''listPets'',''responses'':{''200'':{''description'':''ok'',''content'':{''application/json'':{''schema'':{''type'':''string''}}}}}}},' +
     '''/orders'':{''get'':{''tags'':[''store''],''operationId'':''listOrders'',''responses'':{''200'':{''description'':''ok'',''content'':{''application/json'':{''schema'':{''type'':''string''}}}}}}}}}';
 
+  // Meme document, reponse objet du service pets : le convertisseur JSON est genere
+  ObjectDoc =
+    '{''openapi'':''3.0.3'',''info'':{''title'':''t'',''version'':''1''},''paths'':{' +
+    '''/pets'':{''get'':{''tags'':[''pets''],''operationId'':''listPets'',''responses'':{''200'':{''description'':''ok'',''content'':{''application/json'':{''schema'':{''$ref'':''#/components/schemas/Pet''}}}}}}},' +
+    '''/orders'':{''get'':{''tags'':[''store''],''operationId'':''listOrders'',''responses'':{''200'':{''description'':''ok'',''content'':{''application/json'':{''schema'':{''type'':''string''}}}}}}}},' +
+    '''components'':{''schemas'':{''Pet'':{''type'':''object'',''properties'':{''name'':{''type'':''string''}}}}}}';
+
 type
   TConfigure = reference to procedure(O: TBuilderOptions);
 
-function Gen(Configure: TConfigure; out R: TGenResult): Boolean;
+function Gen(Configure: TConfigure; out R: TGenResult; const Document: string = NoServerDoc): Boolean;
 var
   Options: TBuilderOptions;
   Request: TGenRequest;
@@ -45,7 +52,7 @@ begin
     Request := Default(TGenRequest);
     Request.InputDocument := '(memoire)';
     Request.Options := Options;
-    Request.Reader := TMemoryReader.Create(J(NoServerDoc));
+    Request.Reader := TMemoryReader.Create(J(Document));
     Request.Selection.Enabled := True;
     Request.Selection.All := True;
     Request.Selection.TargetName := 'T';
@@ -105,6 +112,9 @@ begin
   Check(Pos('constructor Create(const pURL: String; const pKey: String);', Client) > 0, 'classe de configuration : constructeur du client');
   Check(Pos('inherited Create(TMyConfig.Create(pURL, pKey, ''X-Api-Key''''s''));', Client) > 0, 'classe de configuration : arguments, litteral protege');
   Check((Pos('function IsValide: Boolean;', Client) > 0) and (Pos('Result := Config.BaseUrl <> '''';', Client) > 0), 'classe de configuration : IsValide');
+  Check((Pos('function IsValide: Boolean;', Client) < Pos('TDemoClient = class(', Client)) and
+    (Pos('function IsValide: Boolean;', Copy(Client, Pos('TDemoClient = class(', Client))) > 0),
+    'classe de configuration : IsValide dans l''interface du client et dans la classe');
   Check(Pos('My.Config', Client) > 0, 'classe de configuration : unite citee');
 
   Check(Gen(procedure(O: TBuilderOptions)
@@ -168,6 +178,36 @@ begin
   Check(Count(R, 'E-MAPPING-INUTILE', 'Nope') = 1, 'CheckError : service inexistant = E-MAPPING-INUTILE');
 end;
 
+// classes : noms du convertisseur et de la classe des services, ancetre ecrit a la main
+procedure TestClassNames;
+var
+  R: TGenResult;
+  Client, Json: string;
+begin
+  Check(Gen(ConfigureClient, R, ObjectDoc), 'classes : generation par defaut');
+  Client := FileText(R.Files, 'DemoClient.pas');
+  Check((Pos('TRestService = class(TCustomRestService)', Client) > 0) and (Pos('Result := TJsonConverter.Create', Client) > 0),
+    'classes : noms par defaut');
+
+  Check(Gen(procedure(O: TBuilderOptions)
+    begin
+      ConfigureClient(O);
+      O.ClassNames.RestService := 'TMyRestService';
+      O.ClassNames.RestServiceBase := 'TMyRestBase';
+      O.ClassNames.RestServiceUnit := 'My.Rest';
+      O.ClassNames.JsonConverter := 'TMyConverter';
+    end, R, ObjectDoc), 'classes : generation');
+  Client := FileText(R.Files, 'DemoClient.pas');
+  Json := FileText(R.Files, 'DemoJson.pas');
+  Check(Pos('TMyRestService = class(TMyRestBase)', Client) > 0, 'classes : classe des services et son ancetre');
+  Check(Pos('TPetsService = class(TMyRestService, IPetsService)', Client) > 0, 'classes : les services en derivent');
+  Check(Pos('  My.Rest', Client) > 0, 'classes : unite de l''ancetre citee');
+  Check((Pos('Result := TMyConverter.Create', Client) > 0) and (Pos('function Converter: TMyConverter;', Client) > 0) and
+    (Pos('Result := TMyConverter(inherited Converter)', Client) > 0), 'classes : convertisseur nomme dans les services');
+  Check(Pos('TMyConverter = class(TCustomJsonConverter)', Json) > 0, 'classes : convertisseur nomme dans l''unite JSON');
+  Check((Pos('TJsonConverter', Client + Json) = 0) and (Pos('TRestService', Client) = 0), 'classes : plus aucun nom par defaut');
+end;
+
 procedure TestSettings;
 const
   Head = '{''version'':1,''swagger'':''x.json'',''targets'':[{''name'':''V3'',''outputDir'':''out'',';
@@ -223,6 +263,40 @@ begin
     'E-PARAM-ILLISIBLE|targets[0].clientConfig.constructorParams[0].name', 'parametrage : nom de parametre invalide');
   Check(CodeOf(Head + '''clientConfig'':{''class'':''C'',''foo'':1},''endpoints'':''all''}]}') = 'E-CLE-INCONNUE|targets[0].clientConfig.foo',
     'parametrage : cle inconnue de clientConfig');
+  S := ParseSettings(J(Head + '''classes'':{''restService'':''TA'',''restServiceBase'':''TB'',''restServiceUnit'':''My.B'',' +
+    '''jsonConverter'':''TC''},''endpoints'':''all''}]}'), 'C:\tmp');
+  try
+    T := S.Targets[0];
+    Options := S.BuildOptions(T);
+    try
+      Check((Options.ClassNames.RestService = 'TA') and (Options.ClassNames.RestServiceBase = 'TB') and
+        (Options.ClassNames.RestServiceUnit = 'My.B') and (Options.ClassNames.JsonConverter = 'TC'), 'parametrage : classes lu');
+    finally
+      Options.Free;
+    end;
+  finally
+    S.Free;
+  end;
+  S := ParseSettings(J(Head + '''classes'':{''jsonConverter'':''TC''},''endpoints'':''all''}]}'), 'C:\tmp');
+  try
+    Options := S.BuildOptions(S.Targets[0]);
+    try
+      Check((Options.ClassNames.RestService = 'TRestService') and (Options.ClassNames.RestServiceBase = 'TCustomRestService') and
+        (Options.ClassNames.JsonConverter = 'TC'), 'parametrage : classes partiel, defauts conserves');
+    finally
+      Options.Free;
+    end;
+  finally
+    S.Free;
+  end;
+  Check(CodeOf(Head + '''classes'':{''restServiceUnit'':''My B''},''endpoints'':''all''}]}') = 'E-PARAM-ILLISIBLE|targets[0].classes.restServiceUnit',
+    'parametrage : classes.restServiceUnit invalide');
+  Check(CodeOf(Head + '''classes'':{''restService'':''TA'',''restServiceBase'':''TA''},''endpoints'':''all''}]}') = 'E-PARAM-ILLISIBLE|targets[0].classes.restService',
+    'parametrage : classes, service et ancetre de meme nom');
+  Check(CodeOf(Head + '''classes'':{''jsonConverter'':''T C''},''endpoints'':''all''}]}') = 'E-PARAM-ILLISIBLE|targets[0].classes.jsonConverter',
+    'parametrage : classes, nom invalide');
+  Check(CodeOf(Head + '''classes'':{''foo'':''TA''},''endpoints'':''all''}]}') = 'E-CLE-INCONNUE|targets[0].classes.foo',
+    'parametrage : cle inconnue de classes');
   Check(CodeOf(Head + '''checkError'':{''Pets'':{''statuses'':{''502'':''x''}}},''endpoints'':''all''}]}') = 'E-PARAM-ILLISIBLE|targets[0].checkError.Pets.exception',
     'parametrage : checkError sans exception');
   Check(CodeOf(Head + '''checkError'':{''Pets'':{''exception'':''E'',''statuses'':{''abc'':''x''}}},''endpoints'':''all''}]}') = 'E-PARAM-ILLISIBLE|targets[0].checkError.Pets.statuses.abc',
@@ -267,6 +341,7 @@ begin
   Writeln('--- Configuration du client et CheckError (M8a, M8b) ---');
   TestClientConfig;
   TestCheckError;
+  TestClassNames;
   TestSettings;
   TestProject;
 end;

@@ -16,6 +16,10 @@ function TryNormalizeKey(const Key: string; out Normalized: string): Boolean;
 
 function LogicalKey(const Key: string): string;
 
+/// <summary>Segment de version de la cle (v1, v2, v3, latest, en minuscules), vide sans segment /api/&lt;version&gt;.
+/// Deux cles de meme cle logique et de meme version ne different que par le nom de leurs parametres.</summary>
+function KeyVersion(const Key: string): string;
+
 implementation
 
 uses
@@ -98,6 +102,23 @@ begin
   finally
     Builder.Free;
   end;
+end;
+
+function KeyVersion(const Key: string): string;
+var
+  P: Integer;
+  Path: string;
+begin
+  Result := '';
+  P := Pos(' ', Key);
+  if P = 0 then
+    Exit;
+  Path := Copy(Key, P + 1);
+  if not Path.StartsWith('/api/') then
+    Exit;
+  Result := LowerCase(Copy(Path, 6, Pos('/', Path + '/', 6) - 6));
+  if (Result <> 'v1') and (Result <> 'v2') and (Result <> 'v3') and (Result <> 'latest') then
+    Result := '';
 end;
 
 end.

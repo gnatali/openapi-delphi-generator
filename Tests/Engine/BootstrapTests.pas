@@ -351,6 +351,32 @@ begin
   end;
 end;
 
+// Deux chemins qui ne different que par le nom du parametre : chacun est apparie a son endpoint exact
+procedure TestSameLogicalKey;
+const
+  Paths =
+    '''/x/{id}'':{''put'':{''operationId'':''%s'',''parameters'':[{''name'':''id'',''in'':''path'',''required'':true,''schema'':{''type'':''string''}}],' +
+    '''responses'':{''200'':{''description'':''ok''}}}},' +
+    '''/x/{numero}'':{''put'':{''operationId'':''%s'',''parameters'':[{''name'':''numero'',''in'':''path'',''required'':true,''schema'':{''type'':''string''}}],' +
+    '''responses'':{''200'':{''description'':''ok''}}}}';
+var
+  P: TBootstrapProposal;
+  Code: string;
+begin
+  P := Compute('{''openapi'':''3.0.3'',''info'':{''title'':''m'',''version'':''1''},''paths'':{' + Format(Paths, ['a', 'b']) + '}}',
+    '{''openapi'':''3.0.3'',''info'':{''title'':''e'',''version'':''1''},''paths'':{' + Format(Paths, ['putById', 'putByNumero']) + '}}',
+    ['PUT /x/{id}', 'PUT /x/{numero}'], Code);
+  try
+    Check(P <> nil, 'meme cle logique : proposition calculee');
+    if P = nil then
+      Exit;
+    Check((Pos('Numero', EndpointOf(P, 'PUT /x/{numero}').Method) > 0) and (Pos('Numero', EndpointOf(P, 'PUT /x/{id}').Method) = 0) and
+      (EndpointOf(P, 'PUT /x/{id}').Method <> ''), 'meme cle logique : chaque endpoint apparie a son chemin exact');
+  finally
+    P.Free;
+  end;
+end;
+
 procedure RunBootstrapTests;
 begin
   Writeln;
@@ -359,6 +385,7 @@ begin
   TestAmbiguous;
   TestReplacementsProposed;
   TestNestedDifference;
+  TestSameLogicalKey;
   TestApplyAndGenerate;
   TestTargetErrors;
 end;

@@ -607,7 +607,11 @@ begin
   MergedOp := FindOperation(FMerged, Key, False, MergedItem);
   if MergedOp = nil then
     Exit; // E-ENDPOINT-DISPARU sera signale par la selection
-  EditedOp := FindOperation(FEdited, LogicalKey(Key), True, EditedItem);
+  // la cle exacte d'abord : deux chemins qui ne different que par le nom d'un parametre ({id}, {numero}) ont la
+  // meme cle logique et ne doivent pas etre apparies au meme endpoint edite
+  EditedOp := FindOperation(FEdited, Key, False, EditedItem);
+  if EditedOp = nil then
+    EditedOp := FindOperation(FEdited, LogicalKey(Key), True, EditedItem);
   if EditedOp = nil then
   begin
     FUnmatched.Add(Key);

@@ -805,6 +805,9 @@ begin
       if Options.ServiceOptions.AddXmlDoc then
         GenerateXmlComments(CodeMethod.Comments, 'summary', Service.Description);
     end;
+  // IsValide (clientConfig.isValide) est aussi dans l'interface : les appelants tiennent le client par elle
+  if Options.ClientConfig.Active and Options.ClientConfig.IsValide then
+    CodeType.AddFunction('IsValide', 'Boolean', mvPublic);
 
   // Generate client class
   CodeType := TCodeTypeDeclaration.Create;
@@ -1253,10 +1256,22 @@ end;
 function TOpenApiImporter.GenerateListType(ListType: TListMetaType): TCodeTypeDeclaration;
 var
   CodeType: TCodeTypeDeclaration;
-  BaseType: string;
+  BaseType, Ignored: string;
 begin
   Result := FDtoUnit.FindType(ListType.TypeName);
   if Result <> nil then Exit;
+
+  // Classe de liste declaree a la main dans une unite citee par uses.model (externalTypes, par exemple
+  // stringList = TStringList) : pas de classe, mais les convertisseurs JSON restent generes
+  if Options.DtoOptions.ExternalTypes.TryMap(ListType.TypeName, Ignored) then
+  begin
+    if not Options.XDataService then
+    begin
+      GenerateListSerialization(ListType);
+      GenerateListDeserialization(ListType);
+    end;
+    Exit;
+  end;
 
 //  if XDataService then
   if True then
@@ -1566,24 +1581,27 @@ function TOpenApiImporter.JsonConverterType: TCodeTypeDeclaration;
 var
   Converter: TCodeTypeDeclaration;
   ConverterMethod: TCodeMemberMethod;
+  ConverterName: string;
 begin
   if FJsonConverterType = nil then
   begin
-    Converter := FJsonUnit.FindType('TJsonConverter');
+    // nom du convertisseur : TJsonConverter sauf classes.jsonConverter du parametrage
+    ConverterName := Options.ClassNames.JsonConverter;
+    Converter := FJsonUnit.FindType(ConverterName);
     if Converter = nil then
     begin
       Converter := TCodeTypeDeclaration.Create;
       FJsonUnit._Types.Add(Converter);
       Converter.IsClass := True;
       Converter.BaseType := TCodeTypeReference.Create('TCustomJsonConverter');
-      Converter.Name := 'TJsonConverter';
+      Converter.Name := ConverterName;
 
-      // Register the TJsonConverter method in TRestService
+      // Register the converter methods in the rest service class
       ConverterMethod := RestServiceType.AddFunction('CreateConverter', 'TCustomJsonConverter', mvProtected);
-      ConverterMethod.AddSnippet('Result := TJsonConverter.Create');
+      ConverterMethod.AddSnippetFmt('Result := %s.Create', [ConverterName]);
       ConverterMethod.Directives := [mdOverride];
-      RestServiceType.AddFunction('Converter', 'TJsonConverter', mvProtected)
-        .AddSnippet('Result := TJsonConverter(inherited Converter)');
+      RestServiceType.AddFunction('Converter', ConverterName, mvProtected)
+        .AddSnippetFmt('Result := %s(inherited Converter)', [ConverterName]);
     end;
     FJsonConverterType := Converter;
   end;
@@ -1622,11 +1640,15 @@ var
 begin
   if FRestServiceType = nil then
   begin
+    // nom et ancetre de la classe des services : TRestService et TCustomRestService sauf classes du parametrage
+    // (un ancetre ecrit a la main redefinit par exemple CheckError pour tous les services)
     CodeType := TCodeTypeDeclaration.Create;
     FClientUnit._Types.Add(CodeType);
-    CodeType.Name := 'TRestService';
+    CodeType.Name := Options.ClassNames.RestService;
     CodeType.IsClass := True;
-    CodeType.BaseType := TCodeTypeReference.Create('TCustomRestService');
+    CodeType.BaseType := TCodeTypeReference.Create(Options.ClassNames.RestServiceBase);
+    if Options.ClassNames.RestServiceUnit <> '' then
+      AddUsedUnits(FClientUnit, [Options.ClassNames.RestServiceUnit]);
     FRestServiceType := CodeType;
   end;
   Result := FRestServiceType;

@@ -238,6 +238,9 @@ const
 // externalTypes (M9, D45) : l'alias d'un type tableau declare a la main n'est pas ecrit, les convertisseurs le sont
 procedure TestExternalTypes;
 const
+  // Propriete tableau de chaines d'un objet : classe de liste stringList
+  ListDoc = DocHead + '{''$ref'':''#/components/schemas/Box''}' + DocMid +
+    '''Box'':{''type'':''object'',''properties'':{''tags'':{''type'':''array'',''items'':{''type'':''string''}}}}' + DocTail;
   Head = '{''version'':1,''swagger'':''x.json'',''targets'':[{''name'':''V3'',''outputDir'':''out'',';
 var
   R: TGenResult;
@@ -266,6 +269,21 @@ begin
       O.DtoOptions.ExternalTypes.Require('integerArray', '');
     end, R), 'externalTypes : entree inutile, echec');
   Check(Count(R, llError, 'E-MAPPING-INUTILE', 'externalTypes: "integerArray"') = 1, 'externalTypes : E-MAPPING-INUTILE');
+
+  // Classe de liste declaree a la main (stringList = TStringList) : pas de classe, convertisseurs conserves
+  Check(Gen(ListDoc, nil, R), 'externalTypes liste : generation par defaut');
+  Check(Pos('stringList = class(TList<string>)', FileText(R.Files, 'DemoDtos.pas')) > 0, 'externalTypes liste : par defaut, la classe est ecrite');
+  Check(Gen(ListDoc, procedure(O: TBuilderOptions)
+    begin
+      O.DtoOptions.ExternalTypes.Require('stringList', '');
+    end, R), 'externalTypes liste : generation');
+  Dtos := FileText(R.Files, 'DemoDtos.pas');
+  Json := FileText(R.Files, 'DemoJson.pas');
+  Check(Pos('stringList = class', Dtos) = 0, 'externalTypes liste : classe non ecrite');
+  Check(Pos('property Tags: stringList', Dtos) > 0, 'externalTypes liste : le type reste utilise par la propriete');
+  Check((Pos('function stringListFromJsonValue(Source: TJSONValue): stringList;', Json) > 0) and
+    (Pos('Result := stringList.Create;', Json) > 0) and (Pos('function stringListToJsonValue(', Json) > 0),
+    'externalTypes liste : convertisseurs JSON conserves');
 
   // Parametrage
   S := ParseSettings(J(Head + '''externalTypes'':[''stringArray''],''endpoints'':''all''}]}'), 'C:\tmp');
