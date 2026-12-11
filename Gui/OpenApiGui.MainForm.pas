@@ -70,7 +70,7 @@ type
     FInvalid, FInvalidSection: Integer;
     FSplitter: TSplitter;
     FPages: TPageControl;
-    FTabEndpoints, FTabJson: TTabSheet;
+    FTabEndpoints: TTabSheet;
     FFilterPanel: TPanel;
     FFilterLabel: TLabel;
     FFilter: TEdit;
@@ -83,9 +83,6 @@ type
     FSummary: TLabel;
     FList: TListView;
     FRowImages: TImageList;
-    FJson: TMemo;
-    FJsonPanel: TPanel;
-    FApplyJson: TButton;
     FOpenDialog: TOpenDialog;
     function AddButton(const Caption: string; Left: Integer; Handler: TNotifyEvent): TButton;
     procedure BuildControls;
@@ -157,7 +154,6 @@ type
     procedure EditFragmentClick(Sender: TObject);
     procedure OpenFragments(const InitialFile: string);
     procedure GenerateClick(Sender: TObject);
-    procedure ApplyJsonClick(Sender: TObject);
     procedure TargetChange(Sender: TObject);
     procedure FilterChange(Sender: TObject);
     procedure ItemChecked(Sender: TObject; Item: TListItem);
@@ -433,10 +429,6 @@ begin
   FGridTimer.Interval := 900;
   FGridTimer.OnTimer := GridTimerTick;
 
-  FTabJson := TTabSheet.Create(Self);
-  FTabJson.PageControl := FPages;
-  FTabJson.Caption := 'JSON';
-
   FFilterPanel := TPanel.Create(Self);
   FFilterPanel.Parent := FTabEndpoints;
   FFilterPanel.Align := alTop;
@@ -581,24 +573,6 @@ begin
   FNameTimer.Enabled := False;
   FNameTimer.Interval := 700;
   FNameTimer.OnTimer := NameTimerTick;
-
-  FJsonPanel := TPanel.Create(Self);
-  FJsonPanel.Parent := FTabJson;
-  FJsonPanel.Align := alTop;
-  FJsonPanel.Height := 38;
-  FJsonPanel.BevelOuter := bvNone;
-  FJsonPanel.ParentBackground := False;
-  FApplyJson := TButton.Create(Self);
-  FApplyJson.Parent := FJsonPanel;
-  FApplyJson.SetBounds(8, 7, 120, 25);
-  FApplyJson.Caption := 'Apply JSON';
-  FApplyJson.OnClick := ApplyJsonClick;
-  FJson := TMemo.Create(Self);
-  FJson.Parent := FTabJson;
-  FJson.Align := alClient;
-  FJson.ScrollBars := ssBoth;
-  FJson.WordWrap := False;
-  FJson.Font.Name := 'Consolas';
 end;
 
 function FieldHint(const Field: TGuiField): string;
@@ -1357,7 +1331,6 @@ begin
     Exit;
   end;
   FBindings[(Sender as TWinControl).Tag].Last := Value;
-  FJson.Text := FSession.Text;
   RefreshTabMarks;
   if Field.Scope = fsRoot then
     RefreshList
@@ -1408,7 +1381,6 @@ begin
     ShowMessageText(Msg);
     Exit;
   end;
-  FJson.Text := FSession.Text;
   RefreshDynamics(Name);
   RefreshFields;
   RefreshState;
@@ -1429,7 +1401,6 @@ begin
   if MessageDlg(Format('Remove "%s" and all its values?', [Name]), mtConfirmation, [mbYes, mbNo], 0) <> mrYes then
     Exit;
   FSession.RemoveDynamic(Section, CurrentTarget, Name);
-  FJson.Text := FSession.Text;
   RefreshDynamics('');
   RefreshFields;
   RefreshState;
@@ -1677,7 +1648,6 @@ begin
   FSave.Enabled := FSession.Loaded and FSession.Dirty;
   FCheck.Enabled := FSession.Loaded;
   FGenerate.Enabled := FSession.Loaded;
-  FApplyJson.Enabled := FSession.Loaded;
   FFragmentsItem.Enabled := FSession.Loaded and (CurrentTarget >= 0);
 
   if (not FSession.Loaded) or (CurrentTarget < 0) then
@@ -1961,7 +1931,6 @@ begin
     ToUntick.Free;
     ToTick.Free;
   end;
-  FJson.Text := FSession.Text;
   RefreshList;
   ShowMessageText(Format('%d endpoint(s) changed.', [Done]));
 end;
@@ -2006,7 +1975,6 @@ begin
   finally
     Keys.Free;
   end;
-  FJson.Text := FSession.Text;
   RefreshList;
   ShowMessageText(Format('%d endpoint(s) changed.', [Done]));
 end;
@@ -2077,7 +2045,6 @@ begin
             ShowMessageText(Msg);
             Exit;
           end;
-          FJson.Text := FSession.Text;
           RefreshList;
           ShowValidation;
           Exit;
@@ -2115,7 +2082,6 @@ begin
   if Key = '' then
     Exit;
   Added := FSession.CompleteNames(CurrentTarget, Key);
-  FJson.Text := FSession.Text;
   RefreshList;
   ShowMessageText(Format('%d name(s) written for %s.', [Added, Key]));
 end;
@@ -2134,7 +2100,6 @@ begin
       'endpoint ("all", untick one to make the list explicit), or the settings do not generate yet (see Verify).');
     Exit;
   end;
-  FJson.Text := FSession.Text;
   RefreshList;
   ShowMessageText(Format('%d name(s) written in the settings (the generated code does not change).', [Added]));
 end;
@@ -2158,7 +2123,6 @@ begin
       Previous := 0;
     FTargets.ItemIndex := Previous;
   end;
-  FJson.Text := FSession.Text;
   RefreshDynamics('');
   RefreshList;
 end;
@@ -2557,21 +2521,6 @@ begin
   RunProject(pmGenerate);
 end;
 
-procedure TMainForm.ApplyJsonClick(Sender: TObject);
-begin
-  try
-    FSession.ApplyText(FJson.Text);
-  except
-    on E: EGeneratorError do
-    begin
-      ShowMessageText(Format('error %s: %s', [E.Code, E.Message]));
-      Exit;
-    end;
-  end;
-  RefreshAll;
-  ShowValidation;
-end;
-
 procedure TMainForm.TargetChange(Sender: TObject);
 begin
   RefreshDynamics('');
@@ -2611,7 +2560,6 @@ begin
   end
   else
   begin
-    FJson.Text := FSession.Text;
     RefreshGroupHeaders;
     ScheduleNames;
   end;

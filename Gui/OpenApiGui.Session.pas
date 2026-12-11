@@ -84,9 +84,6 @@ type
     function CreateNew(const Request: TInitRequest): TInitResult;
     /// <summary>Relit le swagger (apres une modification du fichier ou du chemin).</summary>
     procedure ReloadSwagger;
-    /// <summary>Remplace le texte du parametrage (onglet JSON). Leve EGeneratorError si le texte est
-    /// illisible ou de version plus recente ; verifie ensuite avec Validate.</summary>
-    procedure ApplyText(const NewText: string);
     function Validate(out Msg: TLogMessage): Boolean;
 
     function Loaded: Boolean;
@@ -366,13 +363,6 @@ begin
   Result := RunInit(Request);
   if Result.ExitCode = 0 then
     Open(Request.SettingsFile);
-end;
-
-procedure TGuiSession.ApplyText(const NewText: string);
-begin
-  FEditor.LoadFromText(NewText);
-  InvalidateNames;
-  ReloadSwagger;
 end;
 
 function TGuiSession.Validate(out Msg: TLogMessage): Boolean;
